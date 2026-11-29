@@ -180,6 +180,13 @@ private fun Root() {
     LaunchedEffect(Unit) {
         // 下载管理器：启动续传（上次退出时在跑的任务重新排队）
         DownloadManager.attach(context.applicationContext, store, engine)
+        // 上色崩溃熔断：上次 App 死在上色推理中（native 崩溃无法捕获）→ 自动关掉上色开关
+        if (com.enhance.comic.data.ColorizeEngine.wasInflightCrash()) {
+            if (prefs.colorizeOnline) {
+                prefs = prefs.copy(colorizeOnline = false)
+                store.readerPrefs = prefs
+            }
+        }
         // 下载过程中有新书注册进书库 → 立即重载书架
         launch {
             DownloadManager.bookTick.collect { books = store.loadBooks() }

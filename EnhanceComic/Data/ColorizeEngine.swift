@@ -108,6 +108,34 @@ enum ColorizeEngine {
         progress(1.0)
     }
 
+    // MARK: - 崩溃熔断（native 崩溃 Swift 拦不住，靠「上次死在推理中」检测自动关开关）
+
+    private static let inflightKey = "colorize.inflight"
+
+    static func markInflight() {
+        UserDefaults.standard.set(true, forKey: inflightKey)
+    }
+
+    static func clearInflight() {
+        UserDefaults.standard.set(false, forKey: inflightKey)
+    }
+
+    /// 上次启动时推理标记还挂着 = App 死在上色推理里（native 崩溃）。
+    static func wasInflightCrash() -> Bool {
+        UserDefaults.standard.bool(forKey: inflightKey)
+    }
+
+    /// 启动检查：死过一次就自动关掉上色开关，避免同一页反复闪退。
+    static func checkAndAutoDisable(_ store: LibraryStore) {
+        guard wasInflightCrash() else { return }
+        UserDefaults.standard.set(false, forKey: inflightKey)
+        if store.prefs.colorizeOnline {
+            var p = store.prefs
+            p.colorizeOnline = false
+            store.prefs = p
+        }
+    }
+
     // MARK: - 推理
 
     private static let runQueue = DispatchQueue(label: "colorize.run", qos: .userInitiated)
@@ -121,7 +149,14 @@ enum ColorizeEngine {
                 userInfo: [NSLocalizedDescriptionKey: "上色模型还没下载"])
         }
         let e = try ORTEnv(loggingLevel: .warning)
-        let s = try ORTSession(env: e, modelPath: modelURL.path, sessionOptions: nil)
+        // 会话配置保守化（1.9.88）：默认 ALL 级图优化（常量折叠/图重写）在新 ORT 构建
+        // （1.9.86 起换 NuGet 框架）上是「推理时 native 崩溃/闪退」的最常见来源，
+        // Kotlin/Swift 层都拦不住 native 崩溃，只能从配置规避。降 BASIC + 线程 2，
+        // 推理慢一点无所谓，绝不崩。
+        let o = try ORTSessionOptions()
+        try? o.setIntraOpNumThreads(2)
+        try? o.setGraphOptimizationLevel(.basic)
+        let s = try ORTSession(env: e, modelPath: modelURL.path, sessionOptions: o)
         env = e
         session = s
         return s
@@ -131,7 +166,12 @@ enum ColorizeEngine {
     static func colorize(_ input: UIImage) async -> UIImage? {
         await withCheckedContinuation { cont in
             runQueue.async {
-                cont.resume(returning: runColorize(input))
+                markInflight()
+                let r = runColorize(input)
+                // 正常走完摘标记；App 若在推理中被杀（native 崩溃），标记残留，
+                // 下次启动 checkAndAutoDisable 命中 → 自动关上色开关
+                clearInflight()
+                cont.resume(returning: r)
             }
         }
     }

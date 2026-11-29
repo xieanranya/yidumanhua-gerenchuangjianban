@@ -87,6 +87,24 @@ object ColorizeEngine {
     fun modelReady(m: Model): Boolean = ::appContext.isInitialized &&
         modelFile(m).let { it.length() == m.bytes }
 
+    // ---- 崩溃熔断（native 崩溃 Kotlin 拦不住，靠「上次死在推理中」检测自动关开关）----
+
+    private val statePrefs by lazy {
+        appContext.getSharedPreferences("colorize_state", Context.MODE_PRIVATE)
+    }
+
+    fun markInflight() {
+        if (::appContext.isInitialized) statePrefs.edit().putBoolean("inflight", true).apply()
+    }
+
+    fun clearInflight() {
+        if (::appContext.isInitialized) statePrefs.edit().putBoolean("inflight", false).apply()
+    }
+
+    /** 上次启动时推理标记还挂着 = App 死在上色推理里（native 崩溃）。 */
+    fun wasInflightCrash(): Boolean =
+        ::appContext.isInitialized && statePrefs.getBoolean("inflight", false)
+
     // ---- 下载状态（按模型 id） ------------------------------------------
 
     sealed interface ModelState {
@@ -216,16 +234,23 @@ object ColorizeEngine {
     suspend fun colorize(input: Bitmap, model: Model): Bitmap? = withContext(Dispatchers.Default) {
         // 模型没下载就别碰 ORT：省掉每页一次的无效 createSession（还会狂写日志）
         if (!modelReady(model)) return@withContext null
-        runMutex.withLock {
-            try {
-                when (model) {
-                    Model.ANIME -> runAnime(input)
-                    Model.REALISTIC -> runRealistic(input)
+        markInflight()
+        try {
+            runMutex.withLock {
+                try {
+                    when (model) {
+                        Model.ANIME -> runAnime(input)
+                        Model.REALISTIC -> runRealistic(input)
+                    }
+                } catch (e: Throwable) {
+                    logError("colorize(${model.id}) failed: " + android.util.Log.getStackTraceString(e))
+                    null
                 }
-            } catch (e: Throwable) {
-                logError("colorize(${model.id}) failed: " + android.util.Log.getStackTraceString(e))
-                null
             }
+        } finally {
+            // 正常走完就摘标记；如果 App 在推理中直接被杀（native 崩溃），标记会留下来，
+            // 下次启动 wasInflightCrash() 命中 → 自动关掉上色开关，避免同一页反复闪退
+            clearInflight()
         }
     }
 
@@ -235,7 +260,14 @@ object ColorizeEngine {
         if (m.id in brokenModels) throw Exception("模型加载之前失败，跳过重复尝试")
         if (!modelReady(m)) throw Exception("模型未下载或大小不对（filesDir/models/${m.file}）")
         try {
-            val s = env.createSession(modelFile(m).path)
+            // 会话配置保守化（与 iOS 1.9.88 对齐）：图优化降 BASIC（ALL 级的常量折叠/图重写
+            // 在部分新 ORT 构建上会 native 崩溃——闪退正是这个形态，Kotlin 层拦不住），
+            // 线程数限 2 降线程池栈压力。推理慢一点无所谓，绝不能崩。
+            val opts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(2)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+            }
+            val s = env.createSession(modelFile(m).path, opts)
             sessions[m.id] = s
             return s
         } catch (e: Throwable) {

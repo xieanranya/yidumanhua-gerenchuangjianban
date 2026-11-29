@@ -43,6 +43,7 @@ import com.enhance.comic.ui.HomeState
 import com.enhance.comic.ui.LocalColors
 import com.enhance.comic.ui.MeScreen
 import com.enhance.comic.ui.OnlineSourceScreen
+import com.enhance.comic.ui.ModelManagerScreen
 import com.enhance.comic.ui.RankScreen
 import com.enhance.comic.ui.RankState
 import com.enhance.comic.ui.WorkEntry
@@ -132,6 +133,8 @@ private sealed class Overlay {
     object DownloadCenter : Overlay()
     /** 发现（从首页入口进入的二级页） */
     object Discover : Overlay()
+    /** AI 上色模型管理（我的页入口） */
+    object ModelManager : Overlay()
 }
 
 @Composable
@@ -314,6 +317,10 @@ private fun Root() {
                         onBack = { overlay = null },
                     )
 
+                    over is Overlay.ModelManager -> ModelManagerScreen(
+                        onBack = { overlay = null },
+                    )
+
                     over is Overlay.DownloadCenter -> DownloadCenterScreen(
                         books = books,
                         onBack = { overlay = null },
@@ -409,6 +416,7 @@ private fun Root() {
                                 onSourceManager = { overlay = Overlay.Online(null, null, "") },
                                 onHistory = { overlay = Overlay.History },
                                 onDownloads = { overlay = Overlay.DownloadCenter },
+                                onModels = { overlay = Overlay.ModelManager },
                                 onShelf = { switchTab(AppTab.SHELF) },
                             )
                         }

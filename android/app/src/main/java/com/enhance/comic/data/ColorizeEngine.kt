@@ -165,6 +165,21 @@ object ColorizeEngine {
     }
 
     /**
+     * 删除已下载的模型（设置里的「AI 上色模型」管理用）。下载中不可删；
+     * 与推理共用 runMutex，保证不会把正在推理的 session close 掉。
+     */
+    suspend fun deleteModel(m: Model) {
+        if (!::appContext.isInitialized) return
+        if (_downloadState.value[m.id] is ModelState.Downloading) return
+        runMutex.withLock {
+            sessions.remove(m.id)?.close()
+            modelFile(m).delete()
+            File(modelFile(m).path + ".part").delete()
+        }
+        refreshState()
+    }
+
+    /**
      * 带断点续传的下载：.part 已有的部分用 Range 接着下，网络抖一下不用从头再来。
      * 单个源最多跑 4 轮，还没下完就抛给外层换下一个源。
      */

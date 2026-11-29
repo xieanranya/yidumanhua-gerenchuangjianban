@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.enhance.comic.data.ColorizeEngine
 import com.enhance.comic.data.DownloadManager
 import com.enhance.comic.data.OnlineRecord
 import com.enhance.comic.data.SourceEngine
@@ -55,6 +56,7 @@ fun MeScreen(
     onSourceManager: () -> Unit,
     onHistory: () -> Unit,
     onDownloads: () -> Unit,
+    onModels: () -> Unit,
     onShelf: () -> Unit,
 ) {
     val c = LocalColors.current
@@ -67,6 +69,15 @@ fun MeScreen(
         dlTasks.any { it.status == 0 || it.status == 1 } ->
             "${dlTasks.count { it.status == 0 || it.status == 1 }} 个下载中 · ${dlTasks.count { it.status == 3 }} 个已完成"
         else -> "${dlTasks.size} 个任务 · ${dlTasks.count { it.status == 3 }} 个已完成"
+    }
+    // 上色模型就绪摘要（modelReady 只是文件 stat，便宜）
+    val animeReady = remember { ColorizeEngine.modelReady(ColorizeEngine.Model.ANIME) }
+    val realisticReady = remember { ColorizeEngine.modelReady(ColorizeEngine.Model.REALISTIC) }
+    val modelDesc = when {
+        animeReady && realisticReady -> "动漫 / 写实模型均已下载"
+        animeReady -> "动漫已下载 · 写实未下载（约 59MB）"
+        realisticReady -> "写实已下载 · 动漫未下载（约 117MB）"
+        else -> "下载一次永久使用 · 动漫 117MB / 写实 59MB"
     }
 
     LaunchedEffect(sourceRev) {
@@ -156,6 +167,14 @@ fun MeScreen(
                     desc = "夜间纯黑 / 白天纯白",
                     value = themeMode.label,
                     onClick = { pickTheme = true },
+                )
+                HLine()
+                SettingRow(
+                    glyph = Glyph.DOWN,
+                    title = "AI 上色模型",
+                    desc = modelDesc,
+                    value = null,
+                    onClick = onModels,
                 )
                 HLine()
                 SettingRow(

@@ -8,6 +8,7 @@ struct MeScreen: View {
     @Environment(\.appColors) private var c
     @ObservedObject private var hub = SourceHub.shared
     @ObservedObject private var dm = DownloadManager.shared
+    @ObservedObject private var colorizeStore = ColorizeModelStore.shared
 
     @State private var showTheme = false
     /// 面板用枚举驱动，别在同一个 View 上挂两个 .sheet —— 老系统上会互相顶掉
@@ -99,6 +100,17 @@ struct MeScreen: View {
                     .buttonStyle(.plain)
                     divider
                     NavigationLink {
+                        ColorizeModelView()
+                    } label: {
+                        row(
+                            glyph: .spark,
+                            title: "AI 上色模型",
+                            sub: colorizeSub
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    divider
+                    NavigationLink {
                         LocalBooksView()
                     } label: {
                         row(glyph: .shelf, title: "本地漫画", sub: "\(store.books.count) 本")
@@ -124,7 +136,10 @@ struct MeScreen: View {
             }
         }
         .background(c.bg.ignoresSafeArea())
-        .task { await hub.load() }
+        .task {
+            colorizeStore.refresh()
+            await hub.load()
+        }
         .confirmationDialog("外观", isPresented: $showTheme, titleVisibility: .visible) {
             ForEach(ThemeMode.allCases) { mode in
                 Button(mode.label) { ui.theme = mode }
@@ -165,6 +180,15 @@ struct MeScreen: View {
         let done = dm.tasks.filter { $0.status == 3 }.count
         if running > 0 { return "\(running) 个下载中 · \(done) 个已完成" }
         return "\(dm.tasks.count) 个任务 · \(done) 个已完成"
+    }
+
+    private var colorizeSub: String {
+        switch colorizeStore.state {
+        case .ready: return "动漫模型已下载"
+        case .downloading: return "下载中 \(Int(colorizeStore.progress * 100))%"
+        case .failed: return "下载失败 · 点进重试"
+        default: return "动漫 117MB · 下载一次永久使用"
+        }
     }
 
     private var divider: some View {

@@ -85,7 +85,7 @@ enum ColorizeEngine {
 
     static func deleteModel(_ m: Model) {
         try? fm.removeItem(at: modelURL(m))
-        try? fm.removeItem(at: modelURL(m).path + ".part")
+        try? fm.removeItem(atPath: modelURL(m).path + ".part")
         if m == .anime { // 旧 fp16 模型清理
             try? fm.removeItem(at: modelDir.appendingPathComponent(legacyModelFile))
         }
@@ -269,7 +269,7 @@ enum ColorizeEngine {
         var tw = w0, th = h0
         let long = max(w0, h0)
         let cap = longSideCap
-        if long > cap {
+        if CGFloat(long) > cap {
             let k = cap / CGFloat(long)
             tw = Int((CGFloat(w0) * k).rounded())
             th = Int((CGFloat(h0) * k).rounded())

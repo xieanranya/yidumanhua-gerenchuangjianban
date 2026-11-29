@@ -2,6 +2,9 @@ import Foundation
 import UIKit
 import OnnxRuntimeBindings
 
+/// 简称（历史代码/视图层引用）。
+typealias ColorizeModel = ColorizeEngine.Model
+
 /// 黑白漫画自动上色（双模型，与安卓对齐）：
 ///
 /// - **动漫**（ANIME）：manga-colorization-v2 generator，ONNX **fp32** 117MB（Tinigon 导出）。
@@ -537,6 +540,8 @@ enum ColorizeEngine {
 /// 模型下载状态机（设置页用），按模型独立。
 @MainActor
 final class ColorizeModelStore: ObservableObject {
+
+    static let shared = ColorizeModelStore()
 
     enum MState: Equatable {
         case idle

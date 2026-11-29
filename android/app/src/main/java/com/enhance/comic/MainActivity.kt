@@ -183,9 +183,13 @@ private fun Root() {
     LaunchedEffect(Unit) {
         // 下载管理器：启动续传（上次退出时在跑的任务重新排队）
         DownloadManager.attach(context.applicationContext, store, engine)
-        // 上色崩溃熔断：上次 App 死在上色推理中（native 崩溃无法捕获）→ 自动关掉上色开关
+        // 上色崩溃熔断：上次 App 死在上色推理中（native 崩溃无法捕获）→
+        // 先降推理尺寸一档（768→512→384，大概率是内存峰值问题）并保持上色开启；
+        // 只有最低档还崩，才自动关闭上色开关。
         if (com.enhance.comic.data.ColorizeEngine.wasInflightCrash()) {
-            if (prefs.colorizeOnline) {
+            if (com.enhance.comic.data.ColorizeEngine.sizeTier() < 2) {
+                com.enhance.comic.data.ColorizeEngine.bumpSizeTier()
+            } else if (prefs.colorizeOnline) {
                 prefs = prefs.copy(colorizeOnline = false)
                 store.readerPrefs = prefs
             }

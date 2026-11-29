@@ -105,6 +105,18 @@ object ColorizeEngine {
     fun wasInflightCrash(): Boolean =
         ::appContext.isInitialized && statePrefs.getBoolean("inflight", false)
 
+    /**
+     * 推理尺寸降档：0=长边 768 / 1=512 / 2=384。
+     * 崩一次升一档（大概率是推理内存峰值问题，降分辨率即解），最低档再崩才关上色开关。
+     */
+    fun sizeTier(): Int = if (::appContext.isInitialized) statePrefs.getInt("sizeTier", 0).coerceIn(0, 2) else 0
+
+    fun bumpSizeTier() {
+        if (::appContext.isInitialized) statePrefs.edit().putInt("sizeTier", (sizeTier() + 1).coerceAtMost(2)).apply()
+    }
+
+    fun longSideCap(): Int = intArrayOf(768, 512, 384)[sizeTier()]
+
     // ---- 下载状态（按模型 id） ------------------------------------------
 
     sealed interface ModelState {
@@ -275,11 +287,10 @@ object ColorizeEngine {
         if (m.id in brokenModels) throw Exception("模型加载之前失败，跳过重复尝试")
         if (!modelReady(m)) throw Exception("模型未下载或大小不对（filesDir/models/${m.file}）")
         try {
-            // 会话配置保守化（与 iOS 1.9.88 对齐）：图优化降 BASIC（ALL 级的常量折叠/图重写
-            // 在部分新 ORT 构建上会 native 崩溃——闪退正是这个形态，Kotlin 层拦不住），
-            // 线程数限 2 降线程池栈压力。推理慢一点无所谓，绝不能崩。
+            // 会话配置保守化（与 iOS 对齐）：图优化降 BASIC（ALL 级的常量折叠/图重写
+            // 在部分 ORT 构建上会 native 崩溃）+ 线程 4（2 太慢，崩溃与线程数无关）。
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
+                setIntraOpNumThreads(4)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
             }
             val s = env.createSession(modelFile(m).path, opts)
@@ -307,13 +318,14 @@ object ColorizeEngine {
         val inName = session.inputNames.firstOrNull() ?: return null
         val outName = session.outputNames.firstOrNull() ?: return null
 
-        // 推理尺寸：长边 ≤ 768，双向对齐 32。清晰度与推理尺寸无关（线稿来自原图），
-        // 这里只影响色度的精细程度
+        // 推理尺寸：长边 ≤ 上限（降档 768→512→384），双向对齐 32。清晰度与推理尺寸无关
+        // （线稿来自原图），这里只影响色度的精细程度
         var tw = w0
         var th = h0
         val long = maxOf(w0, h0)
-        if (long > 768) {
-            val k = 768f / long
+        val cap = longSideCap()
+        if (long > cap) {
+            val k = cap.toFloat() / long
             tw = (w0 * k).toInt()
             th = (h0 * k).toInt()
         }

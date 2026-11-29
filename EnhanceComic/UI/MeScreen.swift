@@ -183,11 +183,15 @@ struct MeScreen: View {
     }
 
     private var colorizeSub: String {
-        switch colorizeStore.state {
-        case .ready: return "动漫模型已下载"
-        case .downloading: return "下载中 \(Int(colorizeStore.progress * 100))%"
-        case .failed: return "下载失败 · 点进重试"
-        default: return "动漫 117MB · 下载一次永久使用"
+        let anime = colorizeStore.state(of: .anime)
+        let real = colorizeStore.state(of: .realistic)
+        if anime == .downloading { return "动漫模型下载中…" }
+        if real == .downloading { return "写实模型下载中…" }
+        switch (anime == .ready, real == .ready) {
+        case (true, true): return "动漫 / 写实模型均已下载"
+        case (true, false): return "动漫已下载 · 写实未下载（59MB）"
+        case (false, true): return "写实已下载 · 动漫未下载（117MB）"
+        default: return "下载一次永久使用 · 动漫 117MB / 写实 59MB"
         }
     }
 

@@ -488,38 +488,74 @@ struct OnlineSettingsPanel: View {
                  + "无需下载）。增强在后台进行，先显示原图、算完自动替换；对白文字保持原样不被重画。")
 
         case "colorize":
-            toggleRow("开启", prefs.colorizeOnline) { prefs.colorizeOnline = $0 }
+            toggleRow("开启", prefs.colorizeOnline) { on in
+                prefs.colorizeOnline = on
+                if on {
+                    // 打开开关就自动下载当前风格的模型（模型也可在「我的 → AI 上色模型」管理）
+                    let m = ColorizeEngine.by(style: prefs.colorizeStyle)
+                    if !ColorizeEngine.ready(m) {
+                        colorizeStore.startDownload(m)
+                    }
+                }
+            }
             if prefs.colorizeOnline {
-                switch colorizeStore.state {
+                // 风格选择（切换即自动下载对应模型，两者互不影响）
+                HStack(spacing: 8) {
+                    ForEach(ColorizeModel.allCases, id: \.rawValue) { m in
+                        Button {
+                            prefs.colorizeStyle = m.rawValue
+                            ColorizeEngine.setStyle(m.rawValue)
+                            if !ColorizeEngine.ready(m) {
+                                colorizeStore.startDownload(m)
+                            }
+                        } label: {
+                            Text(m.label)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(prefs.colorizeStyle == m.rawValue ? OnlineSkin.accent : .white.opacity(0.65))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(prefs.colorizeStyle == m.rawValue
+                                        ? OnlineSkin.accent.opacity(0.16) : Color.white.opacity(0.06))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
+
+                let m = ColorizeEngine.by(style: prefs.colorizeStyle)
+                switch colorizeStore.state(of: m) {
                 case .ready:
-                    note("模型已就绪。黑白页面会自动上色，每页首次打开要等几秒，"
+                    note("「\(m.label)」模型已就绪。黑白页面会自动上色，每页首次打开要等几秒，"
                          + "看过的页有缓存会秒开。彩色页和本地书不受影响。")
                 case .downloading:
                     HStack(spacing: 10) {
-                        ProgressView(value: colorizeStore.progress)
+                        ProgressView(value: colorizeStore.progress(of: m))
                             .progressViewStyle(.linear)
                             .tint(OnlineSkin.accent)
-                        Text("\(Int(colorizeStore.progress * 100))%")
+                        Text("\(Int(colorizeStore.progress(of: m) * 100))%")
                             .font(.system(size: 11))
                             .foregroundColor(.white.opacity(0.6))
                             .monospacedDigit()
                     }
                     .padding(.vertical, 6)
-                    note("正在下载上色模型（约 117MB，只下载一次）。下载完成前先显示原图。")
+                    note("正在下载「\(m.label)」模型（\(m.sizeHint)，只下载一次）。下载完成前先显示原图。")
                 case .idle:
                     Button {
-                        colorizeStore.startDownload()
+                        colorizeStore.startDownload(m)
                     } label: {
-                        Text("下载上色模型（约 117MB，仅一次）")
+                        Text("下载「\(m.label)」模型（\(m.sizeHint)，仅一次）")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(OnlineSkin.accent)
                     }
                     .buttonStyle(.plain)
-                    note("模型来自 manga-colorization-v2（开源 MIT，专为黑白漫画训练）。"
-                         + "下载完成前先显示原图。")
+                    note("模型来自 \(m == .anime ? "manga-colorization-v2" : "DDColor")（开源）。"
+                         + "下载完成前先显示原图；也可在「我的 → AI 上色模型」里管理。")
                 case .failed(let msg):
                     Button {
-                        colorizeStore.startDownload()
+                        colorizeStore.startDownload(m)
                     } label: {
                         Text("下载失败，点这里重试")
                             .font(.system(size: 13, weight: .medium))
@@ -529,8 +565,8 @@ struct OnlineSettingsPanel: View {
                     note(msg)
                 }
             } else {
-                note("打开后黑白漫画会自动上色（模型约 117MB，仅下载一次，"
-                     + "专为黑白漫画训练）。彩色源和本地书不受影响。")
+                note("打开后黑白漫画会自动上色。动漫模型约 117MB / 写实约 59MB，"
+                     + "选用哪种才下载哪种；也可在「我的 → AI 上色模型」里提前下载。彩色源和本地书不受影响。")
             }
 
         case "bright":

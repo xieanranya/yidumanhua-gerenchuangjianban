@@ -1,13 +1,15 @@
 # 画质漫画 · 安装包
 
-版本：双端当前 **`1.9.87 (98)`**。
+版本：双端当前 **`1.9.88 (99)`**。
 
 ## 下载
 
 | 平台 | 位置 | 大小 |
 |---|---|---|
-| iOS | 本目录 `EnhanceComic-iOS-v1.9.87.ipa`（未签名，需 Sideloadly / AltStore 签名）；也可到 [Release 页 → v1.9.87](https://github.com/xieanranya/yidumanhua-gerenchuangjianban/releases) | 12.0 MB |
-| Android | [Release 页 → v1.9.87](https://github.com/xieanranya/yidumanhua-gerenchuangjianban/releases) 资产 `EnhanceComic-Android-v1.9.87.apk`（固定签名，直接覆盖安装） | ≈50 MB |
+| iOS | 本目录 `EnhanceComic-iOS-v1.9.88.ipa`（未签名，需 Sideloadly / AltStore 签名）；也可到 [Release 页 → v1.9.88](https://github.com/xieanranya/yidumanhua-gerenchuangjianban/releases) | 12.0 MB |
+| Android | [Release 页 → v1.9.88](https://github.com/xieanranya/yidumanhua-gerenchuangjianban/releases) 资产 `EnhanceComic-Android-v1.9.88.apk`（固定签名，直接覆盖安装） | ≈50 MB |
+
+## v1.9.88（双端）：修复黑白上色闪退——ORT 会话保守化（图优化降 BASIC + 线程 2）+ 崩溃熔断（推理中崩溃，下次启动自动关上色开关）
 
 ## v1.9.87（双端）：排行榜升一级 Tab（首页/排行榜/书架/我的），发现降级为首页「分类浏览」入口
 

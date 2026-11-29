@@ -232,7 +232,7 @@ enum ColorizeEngine {
     /// 上色一页（模型按当前风格自动选择）。模型没就绪 / 推理失败一律返回 nil（调用方回退原图）。
     static func colorize(_ input: UIImage) async -> UIImage? {
         let model = by(style: UserDefaults.standard.string(forKey: styleKey) ?? "anime")
-        await withCheckedContinuation { cont in
+        return await withCheckedContinuation { cont in
             runQueue.async {
                 markInflight()
                 let r: UIImage?

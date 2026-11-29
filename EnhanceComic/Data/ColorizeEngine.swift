@@ -126,6 +126,8 @@ enum ColorizeEngine {
     }
 
     /// 启动检查：死过一次就自动关掉上色开关，避免同一页反复闪退。
+    /// 要写 LibraryStore.prefs（MainActor），所以本方法也在主 actor 上跑。
+    @MainActor
     static func checkAndAutoDisable(_ store: LibraryStore) {
         guard wasInflightCrash() else { return }
         UserDefaults.standard.set(false, forKey: inflightKey)

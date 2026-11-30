@@ -122,6 +122,30 @@ final class UiStore: ObservableObject {
 
     func clearHistory() { history = [] }
 
+    /// WebDAV 合并：同 id 的记录取 at 更新的一条，新记录直接并入（按时间倒序，上限 60）。
+    /// 返回实际并入/更新的条数。
+    @discardableResult
+    func mergeHistory(_ incoming: [OnlineRecord]) -> Int {
+        var list = history
+        var merged = 0
+        for r in incoming {
+            if let i = list.firstIndex(where: { $0.id == r.id }) {
+                if r.at > list[i].at {
+                    list[i] = r
+                    merged += 1
+                }
+            } else {
+                list.append(r)
+                merged += 1
+            }
+        }
+        if merged > 0 {
+            list.sort { $0.at > $1.at }
+            history = Array(list.prefix(60))
+        }
+        return merged
+    }
+
     private func saveHistory() {
         guard let data = try? JSONEncoder().encode(history) else { return }
         defaults.set(data, forKey: Keys.history)

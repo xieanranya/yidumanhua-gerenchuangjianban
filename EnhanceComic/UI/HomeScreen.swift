@@ -180,6 +180,10 @@ struct HomeScreen: View {
             DiscoverScreen()
         }
         .task { await loadHot() }
+        // 每日 WebDAV 自动备份：每天首次打开自动上传一次（已配置且开关开着才做，静默失败）
+        .task {
+            await WebDavSync.maybeAutoBackup(history: ui.history)
+        }
     }
 
     // ══════════════════════ 数据 ══════════════════════

@@ -228,6 +228,7 @@ struct OnlineSettingsPanel: View {
         case "layout": return "阅读器"
         case "dir": return "阅读方向"
         case "gap": return "页间距"
+        case "autospeed": return "自动滚动速度"
         case "crop": return "自动裁白边"
         case "sr": return "画质增强"
         case "colorize": return "黑白上色"
@@ -255,6 +256,7 @@ struct OnlineSettingsPanel: View {
                         case 0:
                             row("阅读器", layoutLabel) { page = "layout" }
                             row("阅读方向", prefs.rightToLeft ? "右到左" : "左到右") { page = "dir" }
+                            row("自动滚动速度", "\(prefs.autoScrollSpeed)x") { page = "autospeed" }
                             row("页间距", prefs.pageGapPercent == 0 ? "无缝" : "\(prefs.pageGapPercent)%", last: true) {
                                 page = "gap"
                             }
@@ -447,6 +449,17 @@ struct OnlineSettingsPanel: View {
             note(prefs.onlineLayout == .webtoon || prefs.onlineLayout == .free
                  ? "当前是竖条模式（上下滚），方向只在相册 / 双页 / 滑动里生效。"
                  : "左右翻的时候从哪一边开始。")
+
+        case "autospeed":
+            sliderRow("速度",
+                      value: Binding(
+                        get: { Double(prefs.autoScrollSpeed) },
+                        set: { prefs.autoScrollSpeed = min(max(Int($0.rounded()), 1), 10) }
+                      ),
+                      range: 1...10,
+                      text: "\(prefs.autoScrollSpeed)x")
+            ends("慢", "快")
+            note("「竖条 / 自由」模式下点右下角的 ▶ 胶囊开始自动滚动，滚到底自动接下一话；拖动屏幕或再点一下即停。")
 
         case "gap":
             sliderRow("空隙",

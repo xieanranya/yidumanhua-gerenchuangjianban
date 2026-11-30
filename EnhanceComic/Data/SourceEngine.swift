@@ -183,6 +183,16 @@ final class SourceEngine {
         await asyncCall("rank", [jsLiteral(key), jsLiteral(option), "\(page)"], timeout: 30)
     }
 
+    /// 源收藏列表（需登录；未登录时源抛中文错误原样透出）
+    func favorites(key: String, page: Int = 1) async -> [String: Any] {
+        await asyncCall("favorites", [jsLiteral(key), "\(page)"], timeout: 30)
+    }
+
+    /// 收藏 / 取消收藏（详情页 ♥ 按钮）
+    func addFavorite(key: String, id: String, adding: Bool) async -> [String: Any] {
+        await asyncCall("addFavorite", [jsLiteral(key), jsLiteral(id), "\(adding)"], timeout: 30)
+    }
+
     /// 通用源方法调用（禁漫签到这类「源自己暴露的能力」）。
     /// 源 throw 的错误会在返回的 error 字段里原样带出。
     func invoke(key: String, method: String, args: [Any] = [], timeout: TimeInterval = 30) async -> [String: Any] {

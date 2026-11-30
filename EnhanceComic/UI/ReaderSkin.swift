@@ -71,7 +71,8 @@ enum Glyph {
     case bell           // 追更（详情页订阅按钮）
     case cloud          // WebDAV 同步（我的页入口）
     case rank           // 排行榜（底部 Tab）
-    case heart          // 收藏（我的页收藏管理入口 / 账号页收藏行）
+    case heart          // 收藏（我的页收藏管理入口 / 账号页收藏行 / 详情页本地收藏）
+    case heartPlus      // 站点收藏（收藏到源站账号；与本地收藏的心形区分）
 }
 
 private struct GlyphInk {
@@ -208,6 +209,29 @@ private func glyphInk(_ glyph: Glyph, _ k: CGFloat) -> [GlyphInk] {
                        control1: point(17.4, 5.2), control2: point(19.4, 7.2))
             p.addCurve(to: point(12, 19.6),
                        control1: point(19.4, 13.9), control2: point(15.4, 17.1))
+        }
+    case .heartPlus:
+        // 心形 + 右上角小加号：站点收藏（收藏到源站账号，与本地收藏区分）
+        stroke { p in
+            p.move(to: point(11, 20))
+            p.addCurve(to: point(3.8, 10.6),
+                       control1: point(7.6, 17.4), control2: point(3.8, 14.4))
+            p.addCurve(to: point(8.2, 6),
+                       control1: point(3.8, 7.8), control2: point(5.7, 6))
+            p.addCurve(to: point(11, 7.6),
+                       control1: point(9.5, 6), control2: point(10.5, 6.7))
+            p.addCurve(to: point(13.8, 6),
+                       control1: point(11.5, 6.7), control2: point(12.6, 6))
+            p.addCurve(to: point(18.2, 10.6),
+                       control1: point(16.2, 6), control2: point(18.2, 7.8))
+            p.addCurve(to: point(13.4, 16.6),
+                       control1: point(18.2, 13.4), control2: point(16, 15.2))
+        }
+        stroke { p in
+            p.move(to: point(19.6, 3.4))
+            p.addLine(to: point(19.6, 8))
+            p.move(to: point(17.3, 5.7))
+            p.addLine(to: point(21.9, 5.7))
         }
 
     case .gear:

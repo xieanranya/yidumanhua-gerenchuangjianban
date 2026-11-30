@@ -221,6 +221,14 @@ class SourceEngine private constructor(private val app: Context) {
     suspend fun rank(key: String, option: String, page: Int = 1): JSONObject =
         callAsync("rank", JSONObject.quote(key), JSONObject.quote(option), page.toString())
 
+    /** 源收藏列表（需登录；未登录时源抛中文错误原样透出） */
+    suspend fun favorites(key: String, page: Int = 1): JSONObject =
+        callAsync("favorites", JSONObject.quote(key), page.toString())
+
+    /** 收藏 / 取消收藏（详情页 ♥ 按钮） */
+    suspend fun addFavorite(key: String, id: String, adding: Boolean): JSONObject =
+        callAsync("addFavorite", JSONObject.quote(key), JSONObject.quote(id), adding.toString())
+
     suspend fun login(key: String, user: String, pass: String): JSONObject =
         callAsync("login", JSONObject.quote(key), JSONObject.quote(user), JSONObject.quote(pass))
 

@@ -71,6 +71,17 @@ struct MeScreen: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    divider
+                    NavigationLink {
+                        FavoritesHubView()
+                    } label: {
+                        row(
+                            glyph: .heart,
+                            title: "收藏",
+                            sub: "站点收藏 · 按源查看"
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 groupCard {
@@ -233,6 +244,7 @@ struct MeScreen: View {
         case .layout: return Color(red: 0.28, green: 0.62, blue: 0.92)
         case .spark: return Color(red: 1.00, green: 0.43, blue: 0.61)
         case .gear: return Color(red: 0.44, green: 0.48, blue: 0.56)
+        case .heart: return Color(red: 0.94, green: 0.30, blue: 0.48)
         default: return Color(red: 0.55, green: 0.45, blue: 0.85)
         }
     }

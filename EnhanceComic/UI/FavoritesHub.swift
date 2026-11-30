@@ -63,7 +63,7 @@ struct FavoritesHubView: View {
                     .padding(.top, 12)
 
                     NoteBar(
-                        text: "这里看的是各网站账号里的收藏，跟网页端是同一份。收藏 / 取消在漫画详情页点 ♥；未登录的源点进去会先看到登录提示。",
+                        text: "这里看的是各网站账号里的收藏，跟网页端是同一份（收藏/取消请到对应网站的网页上操作）。未登录的源点进去会先看到登录提示。",
                         tone: .neutral,
                         inset: false
                     )

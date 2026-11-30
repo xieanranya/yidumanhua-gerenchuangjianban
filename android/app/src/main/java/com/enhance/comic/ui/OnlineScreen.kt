@@ -130,6 +130,8 @@ private sealed class Nav {
     ) : Nav()
     /** 独立的账号页：登录 / 退出 / 看账号信息，退出后回到来的那一页 */
     data class Account(val key: String, val name: String, val back: Nav) : Nav()
+    /** 源收藏列表（nhentai / 绅士漫画这类带 favorites 的源，需登录） */
+    data class Favs(val key: String, val name: String, val back: Nav) : Nav()
 }
 
 /**
@@ -216,6 +218,19 @@ fun OnlineSourceScreen(
             key = n.key,
             fallbackName = n.name,
             onBack = { nav = n.back },
+            onOpenComic = { comicId, comicTitle ->
+                nav = Nav.Info(n.key, comicId, comicTitle)
+            },
+        )
+
+        is Nav.Favs -> FavoritesScreen(
+            engine = engine,
+            key = n.key,
+            name = n.name,
+            onBack = { nav = n.back },
+            onOpenComic = { comicId, comicTitle ->
+                nav = Nav.Info(n.key, comicId, comicTitle)
+            },
         )
 
         is Nav.Read -> OnlineReader(
@@ -711,6 +726,10 @@ private fun DetailScreen(
     var err by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<String?>(null) }
     var sourceName by remember { mutableStateOf(title) }
+    // 站点收藏（nhentai / 绅士漫画这类带 favorites 的源；未登录时源报中文错）
+    var fav by remember(d) { mutableStateOf(d?.optBoolean("isFavorite") == true) }
+    var favBusy by remember { mutableStateOf(false) }
+    var favMsg by remember { mutableStateOf<String?>(null) }
 
     // 详情页只有源 key，没有源名；存阅读记录和开账号页都要用它
     LaunchedEffect(key) {
@@ -937,10 +956,39 @@ private fun DetailScreen(
                                 .width(40.dp)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
+                                .background(if (fav) c.accent.copy(alpha = 0.14f) else c.chip)
+                                .clickable {
+                                    if (favBusy) return@clickable
+                                    favBusy = true
+                                    favMsg = null
+                                    scope.launch {
+                                        val r = engine.addFavorite(key, id, !fav)
+                                        favBusy = false
+                                        if (r.optBoolean("ok")) fav = !fav
+                                        else favMsg = r.optString("error", "收藏操作失败")
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (favBusy) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.accent)
+                            } else {
+                                GlyphView(Glyph.BOOKMARK, if (fav) c.accent else c.fg2, 17.dp)
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .width(40.dp)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(c.chip)
                                 .clickable { onAccount(sourceName) },
                             contentAlignment = Alignment.Center,
                         ) { GlyphView(Glyph.USER, c.fg2, 18.dp) }
+                    }
+                    favMsg?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = c.bad, fontSize = 11.sp)
                     }
                 }
 
@@ -1075,6 +1123,7 @@ private fun AccountScreen(
     key: String,
     fallbackName: String,
     onBack: () -> Unit,
+    onOpenComic: (String, String) -> Unit = { _, _ -> },
 ) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
@@ -1091,6 +1140,8 @@ private fun AccountScreen(
     var cookieVals by remember { mutableStateOf<List<String>>(emptyList()) }
     // 网页登录（绅士漫画要过滑块，账号密码接口过不去）
     var webLogin by remember { mutableStateOf(false) }
+    // 源收藏列表（nhentai / 绅士漫画这类带 favorites 的源）
+    var showFavs by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
         val r = engine.account(key)
@@ -1178,6 +1229,17 @@ private fun AccountScreen(
         return
     }
 
+    if (showFavs) {
+        FavoritesScreen(
+            engine = engine,
+            key = key,
+            name = name,
+            onBack = { showFavs = false },
+            onOpenComic = onOpenComic,
+        )
+        return
+    }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         SubTopBar("账号", onBack)
         Column(
@@ -1205,6 +1267,28 @@ private fun AccountScreen(
                         color = if (logged) c.fg3 else c.fg3,
                         fontSize = 10.5.sp,
                     )
+                }
+            }
+
+            // 源收藏入口：带 favorites 且已登录才显示（nhentai / 绅士漫画）
+            if (logged && info?.optBoolean("canFavorites") == true) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.chip)
+                        .clickable { showFavs = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphView(Glyph.BOOKMARK, c.accent, 16.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("我的收藏", color = c.fg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("站点收藏 · 点开阅读", color = c.fg3, fontSize = 10.5.sp)
+                    }
+                    GlyphView(Glyph.RIGHT, c.fg3, 14.dp)
                 }
             }
 
@@ -1549,6 +1633,111 @@ private fun OnlinePageCell(
  * 用 `transformable` 而不是 `detectTransformGestures` —— 后者会把单指手势也吃掉，
  * 竖条就再也滚不动了；transformable 只处理多指，列表滚动照常。
  */
+// ==================================================================================== 收藏
+
+/** 源收藏列表（nhentai / 绅士漫画这类带 favorites 的源，需登录）：分页网格 + 手动翻页 */
+@Composable
+private fun FavoritesScreen(
+    engine: SourceEngine,
+    key: String,
+    name: String,
+    onBack: () -> Unit,
+    onOpenComic: (String, String) -> Unit,
+) {
+    val c = LocalColors.current
+    val scope = rememberCoroutineScope()
+    var comics by remember { mutableStateOf<List<ComicRow>>(emptyList()) }
+    var page by remember { mutableStateOf(1) }
+    var maxPage by remember { mutableStateOf(1) }
+    var busy by remember { mutableStateOf(true) }
+    var more by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    fun load(pageNo: Int) {
+        if (pageNo > 1 && more) return
+        if (pageNo == 1) busy = true else more = true
+        err = null
+        scope.launch {
+            val r = try {
+                engine.favorites(key, pageNo)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                busy = false; more = false
+                throw e
+            } catch (e: Throwable) {
+                busy = false; more = false
+                err = "加载失败：" + (e.message ?: e.toString())
+                return@launch
+            }
+            busy = false; more = false
+            if (r.optBoolean("ok")) {
+                val d = r.optJSONObject("data") ?: JSONObject()
+                val list = parseComics(d)
+                comics = if (pageNo == 1) list else comics + list
+                page = pageNo
+                maxPage = d.optInt("maxPage", 1).coerceAtLeast(1)
+            } else {
+                err = r.optString("error", "加载失败")
+            }
+        }
+    }
+
+    LaunchedEffect(key) { load(1) }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        SubTopBar("我的收藏 · $name", onBack)
+        when {
+            busy && comics.isEmpty() -> LoadingBox(200.dp)
+            comics.isEmpty() -> Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                EmptyHint(
+                    title = if (err?.contains("登录") == true) "还没登录" else "收藏是空的",
+                    message = friendlyError(err ?: "登录后就能看到你在站点上收藏的本子"),
+                    icon = Glyph.BOOKMARK,
+                )
+                MiniButton("重新加载", onClick = { load(1) })
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(GridGap),
+                verticalArrangement = Arrangement.spacedBy(GridGapV),
+            ) {
+                itemsIndexed(comics, key = { i, it -> it.id.ifBlank { "i$i" } }) { _, comic ->
+                    ComicCell(
+                        cover = comic.cover,
+                        title = comic.title,
+                        sub = comic.sub,
+                        seed = comic.title.hashCode(),
+                        onClick = { onOpenComic(comic.id, comic.title) },
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        err?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, color = c.bad, fontSize = 10.5.sp)
+                        }
+                        if (page < maxPage) {
+                            Spacer(Modifier.height(10.dp))
+                            MiniButton(
+                                if (more) "加载中…" else "加载更多（$page/$maxPage 页）",
+                                onClick = { if (!more) load(page + 1) },
+                            )
+                        } else if (comics.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("没有更多了", color = c.fg3, fontSize = 10.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ZoomablePage(content: @Composable () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }

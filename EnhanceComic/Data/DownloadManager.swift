@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Network
 
 /// 漫画离线下载。
 ///
@@ -27,6 +28,63 @@ final class DownloadManager: ObservableObject {
     private var tasksURL: URL? { dir?.appendingPathComponent("tasks.json") }
 
     private init() {}
+
+    // MARK: - 仅 WiFi 下载
+
+    /// true = 只在非蜂窝网络下下载；蜂窝时在跑的任务挂起、排队的不启动
+    @Published private(set) var wifiOnly = false
+    /// wifiOnly 且当前是蜂窝/无网：下载全部挂起（UI 据此显示横幅与「等待 WiFi」状态）
+    @Published private(set) var holding = false
+    private let pathMonitor = NWPathMonitor()
+    private var monitorStarted = false
+
+    func setWifiOnly(_ v: Bool) {
+        wifiOnly = v
+        UserDefaults.standard.set(v, forKey: "download.wifiOnly")
+        applyNetworkState()
+    }
+
+    private func applyNetworkState() {
+        if !wifiOnly {
+            holding = false
+            pump()
+            return
+        }
+        if !isExpensive {
+            holding = false
+            pump()
+            return
+        }
+        holding = true
+        // 挂起在跑的（等同暂停，但保持排队态 status=0，恢复后自动续）
+        let running = tasks.filter { $0.status == 1 }.map { $0.id }
+        var dirty = false
+        for id in running {
+            runners[id]?.cancel()
+            runners[id] = nil
+            if let i = tasks.firstIndex(where: { $0.id == id }) {
+                tasks[i].status = 0
+                for c in tasks[i].chapters.indices where tasks[i].chapters[c].status == 1 {
+                    tasks[i].chapters[c].status = 0
+                }
+                dirty = true
+            }
+        }
+        if dirty { save() }
+    }
+
+    private var isExpensive: Bool {
+        pathMonitor.currentPath.isExpensive || pathMonitor.currentPath.status == .unsatisfied
+    }
+
+    private func startMonitorIfNeeded() {
+        guard !monitorStarted else { return }
+        monitorStarted = true
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in self?.applyNetworkState() }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "download.path"))
+    }
 
     // MARK: - 任务模型
 
@@ -67,6 +125,7 @@ final class DownloadManager: ObservableObject {
         let d = store.libraryDir.appendingPathComponent("Downloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         dir = d
+        wifiOnly = UserDefaults.standard.bool(forKey: "download.wifiOnly")
         load()
         // 启动续传：上次退出时在跑/排队的任务重新排队（文件级断点由下载时兜底）
         var changed = false
@@ -78,7 +137,8 @@ final class DownloadManager: ObservableObject {
             changed = true
         }
         if changed { save() }
-        pump()
+        startMonitorIfNeeded()
+        applyNetworkState()
     }
 
     // MARK: - 对外操作
@@ -155,6 +215,8 @@ final class DownloadManager: ObservableObject {
 
     private func pump() {
         guard dir != nil else { return }
+        // 仅 WiFi：蜂窝/无网时不在启动新任务（在跑的由 applyNetworkState 挂起）
+        if wifiOnly && holding { return }
         var slots = Self.maxConcurrentBooks - runners.count
         guard slots > 0 else { return }
         var started = false

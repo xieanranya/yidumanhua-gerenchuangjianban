@@ -16,6 +16,8 @@ struct SourceRow: Identifiable, Equatable {
     let canCheckin: Bool
     /// 签到方法名（invoke 时用）
     var checkinMethod: String = ""
+    /// 源声明了 favorites（站点收藏可读写，收藏管理页只列这些源）
+    let canFavorites: Bool
     /// 用户是否把它算进「全部源」的搜索与首页推荐里
     var enabled: Bool = true
 
@@ -32,7 +34,8 @@ struct SourceRow: Identifiable, Equatable {
                 logged: (s["logged"] as? Bool) == true,
                 needLogin: (s["needLogin"] as? Bool) == true,
                 canCheckin: (s["canCheckin"] as? Bool) == true,
-                checkinMethod: s["checkinMethod"] as? String ?? ""
+                checkinMethod: s["checkinMethod"] as? String ?? "",
+                canFavorites: (s["canFavorites"] as? Bool) == true
             )
         }
         return rows
@@ -87,6 +90,11 @@ func friendlyError(_ e: String) -> String {
     if low.contains("status code: 0") || e.contains("HTTP 0")
         || low.contains("请求失败: 0") || low.contains("timed out") || low.contains("timeout") {
         return "连不上这个源。先确认网站本身能打开；E-Hentai / 绅士漫画 / PicACG 这类站点国内要开代理。"
+    }
+    // JSC 原生 JSON 解析错误漏网时（引擎层一般已翻译成中文）的兜底：别把英文技术话甩给用户
+    if low.contains("json parse error") || low.contains("unexpected identifier")
+        || low.contains("unexpected token") || low.contains("syntaxerror") {
+        return "站点返回了异常数据（多半被拦截或登录已失效），请稍后重试；反复出现请到账号页重新登录"
     }
     return e
 }

@@ -234,6 +234,8 @@ struct DetailView: View {
     @State private var fav = false
     @State private var favBusy = false
     @State private var favMsg: String?
+    // 追更订阅（有新话时首页「有更新」分区提示）
+    @State private var watched = false
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -276,6 +278,19 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
+                    // 追更：订阅后首页「有更新」分区会在出新话时提示
+                    Button {
+                        toggleWatch()
+                    } label: {
+                        GlyphView(glyph: .bell,
+                                  tint: watched ? c.accent : .white,
+                                  size: 15, strokeWidth: 1.9)
+                            .frame(width: 33, height: 33)
+                            .background(Circle().fill(watched ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                     // 收藏（带 favorites 的源；未登录源会报中文错）
                     Button {
                         toggleFav()
@@ -586,11 +601,32 @@ struct DetailView: View {
             chapters = finalFlat
             fav = (d["isFavorite"] as? Bool) == true
             favMsg = nil
+            // 追更：已订阅就把快照对齐到当前章节数并清红点
+            watched = UpdateWatcher.shared.watched(e.sourceKey, e.comicId)
+            if watched {
+                UpdateWatcher.shared.noteOpened(
+                    sourceKey: e.sourceKey, comicId: e.comicId, chapters: finalFlat.count)
+            }
             busy = false
             if finalFlat.isEmpty {
                 error = "这个源没有返回章节。可能需要先登录，或者换个源。"
             }
         }
+    }
+
+    /// 追更 / 退订：订阅后首页「有更新」分区会在出新话时提示。
+    private func toggleWatch() {
+        let watchedNow = UpdateWatcher.shared.watched(entry.sourceKey, entry.comicId)
+        UpdateWatcher.shared.setWatched(
+            !watchedNow,
+            sourceKey: entry.sourceKey, sourceName: entry.sourceName,
+            comicId: entry.comicId, title: title, cover: cover,
+            chapters: chapters.count
+        )
+        watched = !watchedNow
+        favMsg = watched
+            ? "已追更 · 这个作品出新话时首页会提示"
+            : "已取消追更"
     }
 
     /// 收藏 / 取消收藏（详情页 ♥；未登录时源抛中文错显示在顶栏下方）
@@ -1153,6 +1189,8 @@ struct OnlineReader: View {
     /// 进度条拖拽跳页（滚动类布局）："目标页|自增号"——序号让重复跳同一页也能触发
     @State private var scrollJump: String?
     @State private var scrollTick = 0
+    /// 自动滚动（竖条 / 自由模式）：开启后匀速下滚，滚到底自动接下一话
+    @State private var autoScrolling = false
 
     init(payload: ReadingPayload) {
         self.payload = payload
@@ -1200,6 +1238,40 @@ struct OnlineReader: View {
             OnlineSkin.canvas.ignoresSafeArea()
 
             content
+
+            // 自动滚动悬浮胶囊：竖条 / 自由模式下贴右下角，沉浸时才显示（工具栏展开时设置里有速度行）
+            if !showBar && !switching && (layout == .webtoon || layout == .free) {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button {
+                            autoScrolling.toggle()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(autoScrolling ? "❚❚" : "▶")
+                                    .font(.system(size: 11, weight: .black))
+                                Text(autoScrolling ? "自动中" : "自动")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 9)
+                            .background(
+                                Capsule().fill(Color.black.opacity(0.55))
+                                    .overlay(Capsule().stroke(
+                                        autoScrolling ? OnlineSkin.accent.opacity(0.9) : Color.white.opacity(0.22),
+                                        lineWidth: 1))
+                                    .background(.ultraThinMaterial, in: Capsule())
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 40)
+                    }
+                }
+                .transition(.opacity)
+            }
 
             if showBar {
                 VStack(spacing: 0) {
@@ -1291,6 +1363,28 @@ struct OnlineReader: View {
             }
         }
         .statusBarHidden(!showBar)
+        .task(id: "as-\(autoScrolling)-\(chapterIndex)") {
+            // 自动滚动节拍器：竖条 / 自由模式，~60fps 匀速下滚；到底自动接下一话
+            guard autoScrolling, layout == .webtoon || layout == .free else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)   // 等列表首帧布局
+            while !Task.isCancelled && autoScrolling {
+                try? await Task.sleep(nanoseconds: 16_000_000)
+                guard let sv = AutoScrollProbe.scrollView else { continue }
+                let maxY = max(0, sv.contentSize.height - sv.bounds.height
+                    + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
+                var y = sv.contentOffset.y + Double(store.prefs.autoScrollSpeed) * 0.9 + 1.1
+                if y >= maxY {
+                    sv.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
+                    if chapterIndex < chapters.count - 1 {
+                        switchChapter(chapterIndex + 1)   // task 以 chapterIndex 为 id，切换后自动重建续滚
+                    } else {
+                        autoScrolling = false
+                    }
+                    return
+                }
+                sv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            }
+        }
         .onAppear {
             applyScreen()
             scheduleHide()
@@ -1335,6 +1429,8 @@ struct OnlineReader: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: gap) {
+                    AutoScrollProbe()
+                        .frame(width: 0, height: 0)
                     ForEach(Array(0..<total), id: \.self) { i in
                         let cellView = cell(i, fit: false)
                             .frame(maxWidth: .infinity)
@@ -1782,6 +1878,35 @@ struct FavoritesView: View {
             } else {
                 message = r["error"] as? String ?? "加载失败"
             }
+        }
+    }
+}
+
+/// 自动滚动探针：藏一个零尺寸视图进滚动容器，向上层找到 UIScrollView，
+/// 节拍器据此直接 setContentOffset 匀速滚动（ScrollViewReader 没有逐像素滚动 API）。
+struct AutoScrollProbe: UIViewRepresentable {
+    static weak var scrollView: UIScrollView?
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(frame: .zero)
+        DispatchQueue.main.async { Self.locate(from: v) }
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView) {
+        if AutoScrollProbe.scrollView == nil {
+            DispatchQueue.main.async { Self.locate(from: uiView) }
+        }
+    }
+
+    static func locate(from v: UIView) {
+        var cur: UIView? = v
+        while let node = cur {
+            if let sv = node as? UIScrollView {
+                scrollView = sv
+                return
+            }
+            cur = node.superview
         }
     }
 }

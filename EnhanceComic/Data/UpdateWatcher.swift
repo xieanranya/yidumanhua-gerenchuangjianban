@@ -48,7 +48,7 @@ final class UpdateWatcher: ObservableObject {
         load()
     }
 
-    private var updates: [Sub] { subs.filter { $0.newCount > 0 } }
+    var updates: [Sub] { subs.filter { $0.newCount > 0 } }
 
     func watched(_ sourceKey: String, _ comicId: String) -> Bool {
         subs.contains { $0.sourceKey == sourceKey && $0.comicId == comicId }

@@ -116,7 +116,7 @@ struct MeScreen: View {
                         row(
                             glyph: .cloud,
                             title: "WebDAV 同步",
-                            sub: "阅读记录 + 追更 · 跨设备不丢"
+                            sub: "阅读记录 · 跨设备不丢"
                         )
                     }
                     .buttonStyle(.plain)

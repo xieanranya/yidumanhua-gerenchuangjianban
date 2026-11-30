@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// WebDAV 数据同步：把「在线阅读记录 + 追更订阅」备份到自己的 WebDAV，
-/// 换设备 / 双端（未来安卓端）下载合并，进度不丢。
+/// WebDAV 数据同步：把「在线阅读记录」备份到自己的 WebDAV，
+/// 换设备 / 双端下载合并，进度不丢。每天首次打开 App 也会自动备份一次（可关）。
 struct SyncView: View {
 
     @EnvironmentObject private var ui: UiStore
@@ -20,7 +20,7 @@ struct SyncView: View {
         VStack(spacing: 0) {
             SubHeader(
                 title: "WebDAV 同步",
-                subtitle: "阅读记录 + 追更订阅",
+                subtitle: "阅读记录备份",
                 onBack: { dismiss() }
             )
             HLine()
@@ -30,6 +30,26 @@ struct SyncView: View {
                     field("服务器地址", url: $url, placeholder: "https://dav.jianguoyun.com/dav/")
                     field("账号", url: $user, placeholder: "登录邮箱")
                     field("应用密码", url: $pass, placeholder: "坚果云等用应用密码，不是登录密码", secure: true)
+
+                    // 每日自动备份开关（配置好服务器 + 有阅读记录才生效）
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("每日自动备份")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(c.fg)
+                            Text("每天首次打开 App 自动上传一次，失败不打扰")
+                                .font(.system(size: 10))
+                                .foregroundColor(c.fg3)
+                        }
+                        Spacer(minLength: 0)
+                        Toggle("", isOn: Binding(
+                            get: { WebDavSync.autoBackupEnabled },
+                            set: { WebDavSync.autoBackupEnabled = $0 }
+                        ))
+                        .labelsHidden()
+                        .tint(c.accent)
+                    }
+                    .padding(.top, 2)
 
                     HStack(spacing: 10) {
                         MiniButton(text: busy == "test" ? "测试中…" : "测试连接", enabled: busy == nil) {
@@ -55,7 +75,7 @@ struct SyncView: View {
 
                     Text(
                         "说明：\n"
-                        + "· 同步内容为「在线阅读记录 + 追更订阅」，本地书文件不参与（换设备后重下即可）\n"
+                        + "· 同步内容为「在线阅读记录」，本地书文件不参与（换设备后重下即可）\n"
                         + "· 恢复按「时间戳新者胜」合并，两边的数据都不会丢\n"
                         + "· 坚果云：网页版设置 → 安全选项 → 添加应用密码，用应用密码填这里\n"
                         + "· 云端路径：你的目录 /EnhanceComic/backup.json"

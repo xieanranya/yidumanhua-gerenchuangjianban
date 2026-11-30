@@ -1373,7 +1373,7 @@ struct OnlineReader: View {
                 guard let sv = AutoScrollProbe.scrollView else { continue }
                 let maxY = max(0, sv.contentSize.height - sv.bounds.height
                     + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
-                var y = sv.contentOffset.y + Double(store.prefs.autoScrollSpeed) * 0.9 + 1.1
+                let y = sv.contentOffset.y + Double(store.prefs.autoScrollSpeed) * 0.9 + 1.1
                 if y >= maxY {
                     sv.setContentOffset(CGPoint(x: 0, y: maxY), animated: false)
                     if chapterIndex < chapters.count - 1 {
@@ -1894,7 +1894,7 @@ struct AutoScrollProbe: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ uiView: UIView) {
+    func updateUIView(_ uiView: UIView, context: Context) {
         if AutoScrollProbe.scrollView == nil {
             DispatchQueue.main.async { Self.locate(from: uiView) }
         }

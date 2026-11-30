@@ -68,6 +68,8 @@ enum Glyph {
     // 底部四个 Tab 与搜索框用的图标，跟上面一套同样的细线风格
     case home, discover, shelf, user, search
     case down           // 下载（详情页下载按钮 / 书架下载段）
+    case bell           // 追更（详情页订阅按钮）
+    case cloud          // WebDAV 同步（我的页入口）
     case rank           // 排行榜（底部 Tab）
 }
 
@@ -118,6 +120,25 @@ private func glyphInk(_ glyph: Glyph, _ k: CGFloat) -> [GlyphInk] {
             p.addLine(to: point(16.4, 10.4))
             p.move(to: point(4.6, 16.6)); p.addLine(to: point(4.6, 19.4))
             p.addLine(to: point(19.4, 19.4)); p.addLine(to: point(19.4, 16.6))
+        }
+    case .bell:
+        stroke { p in
+            // 钟身：顶部挂环 + 圆顶 + 外撇钟口
+            p.move(to: point(6, 16.6))
+            p.addLine(to: point(6, 10.4))
+            p.addArc(center: point(12, 10.4), radius: 6, startAngle: .pi, endAngle: 0, clockwise: true)
+            p.addLine(to: point(18, 16.6))
+            p.move(to: point(4.4, 16.6)); p.addLine(to: point(19.6, 16.6))
+            p.move(to: point(10.2, 19.2)); p.addArc(center: point(12, 19.2), radius: 1.8, startAngle: .pi, endAngle: 0, clockwise: false)
+        }
+    case .cloud:
+        stroke { p in
+            // 云朵：底边 + 两段圆弧
+            p.move(to: point(5.5, 17))
+            p.addLine(to: point(17.5, 17))
+            p.addArc(center: point(8.6, 13.6), radius: 3.4, startAngle: .pi, endAngle: 0, clockwise: true)
+            p.addArc(center: point(14.2, 12.8), radius: 4.2, startAngle: .pi, endAngle: 0, clockwise: true)
+            p.addLine(to: point(17.5, 17))
         }
 
     // 排行榜：三根柱 + 底座（领奖台）

@@ -120,6 +120,8 @@ internal enum class Glyph {
     DOWN,
     /** 排行榜（底部 Tab） */
     RANK,
+    /** 收藏（详情页收藏按钮 / 收藏管理入口）：心形，不是书签 */
+    HEART,
 }
 
 /**
@@ -233,6 +235,20 @@ internal fun GlyphView(
             }
 
             Glyph.BOOKMARK -> path(7f, 4f, 17f, 4f, 17f, 20.2f, 12f, 16.2f, 7f, 20.2f, close = true)
+
+            Glyph.HEART -> {
+                // 经典心形：底部尖点 (12,19.6)，两瓣对称圆弧，顶部中央浅凹 (12,6.9)。与 iOS 同坐标。
+                val p = Path()
+                p.moveTo(12f * k, 19.6f * k)
+                p.cubicTo(8.6f * k, 17.1f * k, 4.6f * k, 13.9f * k, 4.6f * k, 9.9f * k)
+                p.cubicTo(4.6f * k, 7.2f * k, 6.6f * k, 5.2f * k, 9.1f * k, 5.2f * k)
+                p.cubicTo(10.4f * k, 5.2f * k, 11.5f * k, 5.9f * k, 12f * k, 6.9f * k)
+                p.cubicTo(12.5f * k, 5.9f * k, 13.6f * k, 5.2f * k, 14.9f * k, 5.2f * k)
+                p.cubicTo(17.4f * k, 5.2f * k, 19.4f * k, 7.2f * k, 19.4f * k, 9.9f * k)
+                p.cubicTo(19.4f * k, 13.9f * k, 15.4f * k, 17.1f * k, 12f * k, 19.6f * k)
+                p.close()
+                drawPath(p, tint, style = Stroke(width = s, join = StrokeJoin.Round))
+            }
 
             Glyph.GEAR -> {
                 ring(12f, 12f, 3.1f)

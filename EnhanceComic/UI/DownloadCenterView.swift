@@ -40,6 +40,37 @@ struct DownloadCenterView: View {
             )
             HLine()
 
+            // 仅 WiFi 下载开关
+            Button {
+                dm.setWifiOnly(!dm.wifiOnly)
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("仅 WiFi 下载")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(c.fg)
+                        Text(dm.holding
+                             ? "当前为蜂窝网络 · 任务已挂起，连上 WiFi 自动续跑"
+                             : "移动流量下暂停下载，防止偷跑流量")
+                            .font(.system(size: 10))
+                            .foregroundColor(dm.holding ? c.warn : c.fg3)
+                    }
+                    Spacer(minLength: 0)
+                    ZStack {
+                        Capsule().fill(dm.wifiOnly ? c.accent : c.chip)
+                            .frame(width: 40, height: 23)
+                        Circle()
+                            .fill(dm.wifiOnly ? Color.white : c.fg3)
+                            .frame(width: 19, height: 19)
+                            .offset(x: dm.wifiOnly ? 9 : -9)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
             if dm.tasks.isEmpty {
                 EmptyHint(
                     title: "还没有下载任务",
@@ -219,7 +250,9 @@ struct DownloadCenterView: View {
         let ch = t.chapters.first { $0.status == 1 }
         let tail = ch.map { " · \($0.title)" } ?? ""
         switch t.status {
-        case 0: return "排队中 · \(t.doneChapters)/\(t.chapters.count) 话\(tail)"
+        case 0: return dm.holding
+            ? "等待 WiFi · \(t.doneChapters)/\(t.chapters.count) 话\(tail)"
+            : "排队中 · \(t.doneChapters)/\(t.chapters.count) 话\(tail)"
         case 1: return "下载中 \(Int(t.progress * 100))% · \(t.donePages)/\(t.totalPages) 页\(tail)"
         case 2: return "已暂停 · \(t.doneChapters)/\(t.chapters.count) 话"
         case 3: return "已下载 · \(t.chapters.count) 话 · \(t.totalPages) 页"

@@ -643,7 +643,7 @@ struct DetailView: View {
                 if (r["ok"] as? Bool) == true {
                     fav.toggle()
                 } else {
-                    favMsg = r["error"] as? String ?? "收藏操作失败"
+                    favMsg = friendlyError(r["error"] as? String ?? "收藏操作失败")
                 }
             }
         }

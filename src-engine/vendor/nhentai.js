@@ -43,6 +43,19 @@ class NhentaiComicSource extends ComicSource {
         return this.loadData('__logged') != null
     }
 
+    // 与登录态无关的 Cookie（Cloudflare / 年龄门 / 杂项）。站点 2026-12 改版后登录
+    // 用服务端会话 Cookie（HttpOnly，名字不再是 access_token——网页前端自己也不用
+    // Authorization 头，纯靠 Cookie 维持会话），所以「有没有登录」不能再靠找某个
+    // 特定名字，只能排除已知杂项后看还有没有别的 Cookie。
+    NOISE_COOKIES = ['cf_clearance', 'cf_chl_prog', 'cf_chl_seq_0', 'cf_chl_2', '__cf_bm', 'cf_bm',
+        'ui', 'ui-v2', 'password_cryptage', 'age', 'tor_session']
+
+    async sessionCookies() {
+        const cookies = await Network.getCookies(this.baseUrl)
+        const noise = new Set(this.NOISE_COOKIES)
+        return (cookies || []).filter(c => c.name && c.value && !noise.has(c.name))
+    }
+
     async tokens() {
         const cookies = await Network.getCookies(this.baseUrl)
         const get = name => (cookies || []).find(c => c.name === name)?.value || ''
@@ -352,13 +365,24 @@ class NhentaiComicSource extends ComicSource {
             checkStatus: () => false,
             onLoginSuccess: async () => {
                 const tokens = await this.tokens()
-                if (!tokens.access_token) {
+                if (tokens.access_token) return
+                // 2026-12 改版后是服务端会话 Cookie（HttpOnly、名字不固定），
+                // 只要 jar 里有「非 Cloudflare 杂项」的 Cookie 就算登录成功，
+                // 后续请求靠 jar 自动带 Cookie，站点服务端认会话。
+                const session = await this.sessionCookies()
+                if (!session.length) {
                     throw new Error('没有拿到登录令牌：请确认网页里已经真的登录上（页面能看到自己的账号）后再点「已完成」')
                 }
             },
         },
         logout: () => {
-            Network.deleteCookies(this.baseUrl, ['access_token', 'refresh_token'])
+            // 旧版删两个 token 名；改版后会话 Cookie 名不固定，把 nhentai 域下
+            // 全部非杂项 Cookie 清掉才算退干净。
+            Network.getCookies(this.baseUrl).then(async cookies => {
+                const noise = new Set(this.NOISE_COOKIES)
+                const names = (cookies || []).filter(c => !noise.has(c.name)).map(c => c.name)
+                if (names.length) Network.deleteCookies(this.baseUrl, names)
+            })
         },
     }
 

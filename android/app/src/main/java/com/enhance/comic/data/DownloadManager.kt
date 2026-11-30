@@ -93,6 +93,66 @@ object DownloadManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val saveLock = Any()
 
+    // ---- 仅 WiFi 下载 ----------------------------------------------------
+    /** true = 只在 WiFi/以太网 下下载；非 WiFi 时在跑的任务挂起、排队的不启动 */
+    var wifiOnly: Boolean = false
+        private set
+
+    private val _holding = MutableStateFlow(false)
+    /** wifiOnly 且当前非 WiFi：下载全部挂起（UI 据此显示横幅与「等待 WiFi」状态） */
+    val holding: StateFlow<Boolean> get() = _holding
+    private var netCallback: Any? = null
+
+    fun isWifi(): Boolean {
+        val cm = context ?: return true
+        return runCatching {
+            val n = cm.getActiveNetwork() ?: return false
+            val caps = cm.getNetworkCapabilities(n) ?: return false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(true)
+    }
+
+    fun setWifiOnly(v: Boolean) {
+        wifiOnly = v
+        context?.getSharedPreferences("download_prefs", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("wifiOnly", v)?.apply()
+        applyNetworkState()
+    }
+
+    /** 按当前网络状态 收拢/放行 任务：非 WiFi 挂起在跑的并停启动，WiFi 恢复后重新泵。 */
+    private fun applyNetworkState() {
+        if (!wifiOnly) {
+            _holding.value = false
+            pump()
+            return
+        }
+        if (isWifi()) {
+            _holding.value = false
+            pump()
+            return
+        }
+        _holding.value = true
+        // 挂起在跑的（等同暂停，但保持排队态 status=0，恢复后自动续）
+        val running = _tasks.value.filter { it.status == 1 }.map { it.id }
+        var dirty = false
+        for (id in running) {
+            synchronized(jobs) { jobs.remove(id)?.cancel() }
+            updateTask(id) { t ->
+                t.copy(status = 0, chapters = t.chapters.map {
+                    if (it.status == 1) it.copy(status = 0) else it
+                })
+            }
+            dirty = true
+        }
+        if (dirty) save()
+    }
+
+    fun registerWifiOnly(load: Boolean) {
+        wifiOnly = load
+        _holding.value = wifiOnly && !isWifi()
+    }
+
     fun attach(context: Context, store: BookStore, engine: SourceEngine) {
         if (root != null) return
         val app = context.applicationContext
@@ -102,6 +162,8 @@ object DownloadManager {
         val r = File(app.filesDir, "downloads").apply { mkdirs() }
         root = r
         tasksFile = File(r, "tasks.json")
+        wifiOnly = app.getSharedPreferences("download_prefs", Context.MODE_PRIVATE)
+            .getBoolean("wifiOnly", false)
         load()
         // 启动续传：上次退出时在跑/排队的任务重新排队（文件级断点由下载时兜底）
         _tasks.value = _tasks.value.map { t ->
@@ -110,7 +172,26 @@ object DownloadManager {
             } else t
         }
         save()
-        pump()
+        // 网络变化回调：WiFi 断开挂起 / 恢复自动续跑
+        runCatching {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val req = android.net.NetworkRequest.Builder()
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    scope.launch { applyNetworkState() }
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    scope.launch { applyNetworkState() }
+                }
+            }
+            cm.registerNetworkCallback(req, cb)
+            netCallback = cb
+        }
+        applyNetworkState()
     }
 
     // ---------------------------------------------------------------- 对外操作
@@ -192,6 +273,8 @@ object DownloadManager {
 
     private fun pump() {
         val r = root ?: return
+        // 仅 WiFi：非 WiFi 时不在启动新任务（在跑的由 applyNetworkState 挂起）
+        if (wifiOnly && !isWifi()) return
         synchronized(jobs) {
             var slots = MAX_BOOKS - jobs.size
             if (slots <= 0) return

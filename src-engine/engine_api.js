@@ -131,6 +131,11 @@
       if (code === 'login' && /^\s*(login|need ?login|not ?logged( ?in)?|login ?required)\s*$/i.test(msg)) {
         msg = '登录已失效，请到账号页重新登录';
       }
+      // JSC 原生 JSON 解析错误（JSON Parse error: ...）是英文技术话，直接显示用户看不懂。
+      // 只翻译纯英文的（源自己写的中文错误说明保留原文），统一成一句能指导操作的中文。
+      if (code === 'badjson' && /^[\x00-\x7F]*$/.test(msg)) {
+        msg = '站点返回了异常数据（多半被拦截或登录已失效），请稍后重试；反复出现请到账号页重新登录';
+      }
       // 站点说「要登录」= 之前的登录态已经不管用了（会话过期 / Cookie 被清 / 换了设备）。
       // 不把 __logged 清掉的话，账号页会一直显示「已登录」，用户以为登着，其实请求全是游客。
       if (code === 'login' && LAST_KEY) {
@@ -159,7 +164,9 @@
     if (/invalid status code: *0\b|^http 0$|status code: *0\b|请求失败: *0|etimedout|econnrefused|enotfound|unable to resolve|could not resolve|socket|ssl|timed out|网络|超时/.test(lo)) return 'net';
     if (lo === 'login' || /未登录|需要登录|请先登录|not logged|login required|先登入/.test(lo)) return 'login';
     if (/status code: *40[13]|http 40[13]|forbidden/.test(lo)) return 'forbidden';
-    if (/unexpected end of json|empty body|not valid json|读取为空/.test(lo)) return 'badjson';
+    // JSC 的原生解析错误是「JSON Parse error: Unexpected identifier "error"」这种格式，
+    // 站点返回 HTML 拦截页 / 网关错误文本 / 登录失效提示（error: xxx）都会走到这。
+    if (/unexpected end of json|empty body|not valid json|读取为空|json parse error|unexpected identifier|unexpected token|is not valid json/.test(lo)) return 'badjson';
     return 'other';
   }
 

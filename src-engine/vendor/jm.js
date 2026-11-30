@@ -23,10 +23,12 @@ class JM extends ComicSource {
     dailyCheckInInProgress = false
 
     static fallbackServers = [
-        "www.cdnhjk.net",
-        "www.cdnutc.cc",
-        "www.cdngwc.net",
         "www.cdngwc.club",
+        "www.cdngwc.net",
+        "www.cdnutc.cc",
+        "www.cdnbtd.cc",
+        "www.cdnhjk.net",
+        "www.cdngwc.cc",
         "www.cdnutc.me",
     ];
 
@@ -36,10 +38,12 @@ class JM extends ComicSource {
     // 内置一份域名，刷新失败/还没刷新完时 baseUrl 也是合法的。
     // 以前这里没有初值，构造函数一取 baseUrl 就是 apiDomains[NaN] → 直接抛异常。
     static apiDomains = [
-        "www.cdnhjk.net",
-        "www.cdnutc.cc",
-        "www.cdngwc.net",
         "www.cdngwc.club",
+        "www.cdngwc.net",
+        "www.cdnutc.cc",
+        "www.cdnbtd.cc",
+        "www.cdnhjk.net",
+        "www.cdngwc.cc",
         "www.cdnutc.me",
     ]
 
@@ -115,6 +119,11 @@ class JM extends ComicSource {
     }
 
     get imageUrl() {
+        // 图片源手选（与官方 App 的「线路与图源」同一批域名）。
+        // "follow" / 未设置 = 跟随服务配置（init 拉官方线路表时自动更新）。
+        let m = null
+        try { m = this.loadSetting('imgDomain') } catch (e) { }
+        if (m && /^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(m)) return 'https://' + m
         return JM.imageUrl
     }
 

@@ -49,6 +49,14 @@ class PicacgComicSource extends ComicSource {
     }
 
     /**
+     * 登录态：哔咔的登录真相是 token（历史登录没写过 __logged），
+     * 覆盖基类判定，源管理页的「已登录」才能正确显示。
+     */
+    get isLogged() {
+        return !!this.loadData('token')
+    }
+
+    /**
      * 构造请求头 (与 headers.dart 中 getHeaders 一致)
      * @param method {string} - 大写的 HTTP 方法
      * @param path {string} - 不含域名前缀的路径 (含查询参数)
@@ -276,6 +284,8 @@ class PicacgComicSource extends ComicSource {
                 throw profileRes.message ?? '获取用户信息失败'
             }
             this.saveData('user', this.parseProfile(profileRes.data.user))
+            // 登录态一处真相：源管理页的「已登录」读的就是这条
+            this.saveData('__logged', true)
             return 'ok'
         },
 
@@ -285,6 +295,21 @@ class PicacgComicSource extends ComicSource {
         logout: () => {
             this.deleteData('token')
             this.deleteData('user')
+            this.deleteData('__logged')
+        },
+
+        /**
+         * 每日签到（哔咔官方 App 的打卡）。
+         * 返回给界面的文案；token 失效时 request 会自动重登一次再试。
+         */
+        async checkin() {
+            let r = await this.request('POST', 'users/checked-in', null)
+            let res = (r && r.res) || {}
+            if (res.status === 'ok') {
+                let days = res.checked_in_days != null ? `（已连签 ${res.checked_in_days} 天）` : ''
+                return '签到成功' + days
+            }
+            return JSON.stringify(res).slice(0, 80)
         },
 
         registerWebsite: null,

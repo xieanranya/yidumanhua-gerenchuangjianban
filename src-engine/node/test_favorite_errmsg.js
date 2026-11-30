@@ -116,8 +116,12 @@ function check(name, cond, detail) {
   const srcs = vm.runInContext('SourceEngine.sources()', e.ctx);
   const byKey = {};
   for (const s of srcs) byKey[s.key] = s;
-  check('有 favorites 的源 canFavorites = true', byKey.errsrc && byKey.errsrc.canFavorites === true && byKey.cnsrc && byKey.cnsrc.canFavorites === true);
+  check('有 favorites.loadComics 的源 canFavorites = true', byKey.errsrc && byKey.errsrc.canFavorites === true && byKey.cnsrc && byKey.cnsrc.canFavorites === true);
   check('没有 favorites 的源 canFavorites = false', byKey.nofavsrc && byKey.nofavsrc.canFavorites === false);
+
+  console.log('[4] account() 带 canFavorites（账号页收藏入口判断，1.9.93 起一直漏传）');
+  const acc = await e.call('account', ['errsrc']);
+  check('account() canFavorites = true', (acc.data && acc.data.canFavorites === true), JSON.stringify(acc).slice(0, 200));
 
   console.log(`结果：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);

@@ -209,7 +209,9 @@
           registerUrl: (acc && acc.registerWebsite) || '',
           canSearch: !!(s.search && (s.search.load || s.search.loadNext)),
           canExplore: !!s.explore,
-          canFavorites: !!s.favorites,
+          // 只有实现了 loadComics 才算「能看站点收藏」——ehentai 这类只声明了收藏块
+          // 没实现列表的源不进收藏管理页，免得点进去啥都没有
+          canFavorites: !!(s.favorites && typeof s.favorites.loadComics === 'function'),
           needLogin: !!(acc && (acc.login || acc.loginWithCookies) && s.settings && s.settings.loginRequired),
           // 签到能力：源自己暴露 checkin / dailyCheckIn 方法即可（宿主统一调度）
           canCheckin: !!(s.checkin || s.dailyCheckIn),
@@ -262,6 +264,9 @@
           loginWebUrl: (acc && acc.loginWithWebview && acc.loginWithWebview.url) || '',
           registerUrl: (acc && acc.registerWebsite) || '',
           needLogin: !!(acc && (acc.login || acc.loginWithCookies) && s.settings && s.settings.loginRequired),
+          // 账号页「我的收藏」入口的判断依据（1.9.93 起一直漏了这个字段，
+          // 前端永远拿不到 canFavorites → 所有源的账号页都不显示收藏入口）
+          canFavorites: !!(s.favorites && typeof s.favorites.loadComics === 'function'),
           items: items
         };
       });

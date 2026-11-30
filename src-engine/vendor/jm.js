@@ -790,7 +790,11 @@ class JM extends ComicSource {
         addOrDelFavorite: async (comicId, folderId, isAdding, favoriteId) => {
             if (isAdding) {
                 await this.post(`${this.baseUrl}/favorite`, `aid=${comicId}`)
-                await this.post(`${this.baseUrl}/favorite_folder`, `type=move&folder_id=${folderId}&aid=${comicId}`)
+                // 宿主门面不传文件夹时 folderId 是 null —— 不发 move 请求（发 folder_id=null
+                // 站点会拒），留在默认收藏夹即可；要归档到具体文件夹在站点网页上移。
+                if (folderId !== null && folderId !== undefined && folderId !== '') {
+                    await this.post(`${this.baseUrl}/favorite_folder`, `type=move&folder_id=${folderId}&aid=${comicId}`)
+                }
             } else {
                 await this.post(`${this.baseUrl}/favorite`, `aid=${comicId}`)
             }
@@ -841,7 +845,13 @@ class JM extends ComicSource {
          */
         loadComics: async (page, folder) => {
             let order = this.loadSetting('favoriteOrder')
-            let res = await this.get(`${this.baseUrl}/favorite?folder_id=${folder}&page=${page}&o=${order}`)
+            // folder 为 null（宿主门面不传文件夹）时必须是 0 = 全部收藏；
+            // 之前拼成 folder_id=null 站点直接给空列表（收藏页「全是空的」的元凶之一）。
+            // 排序参数没设置过就整个不带，别发 o=null。
+            let fid = (folder === null || folder === undefined || folder === '') ? 0 : folder
+            let url = `${this.baseUrl}/favorite?folder_id=${fid}&page=${page}`
+            if (order) url += `&o=${order}`
+            let res = await this.get(url)
             let json = JSON.parse(res)
             let total = json.total
             let maxPage = Math.ceil(total / 20)

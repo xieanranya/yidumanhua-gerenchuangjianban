@@ -8,6 +8,7 @@ struct HomeScreen: View {
     @EnvironmentObject private var ui: UiStore
     @Environment(\.appColors) private var c
     @ObservedObject private var hub = SourceHub.shared
+    @ObservedObject private var watcher = UpdateWatcher.shared
 
     // 今日热门（三个源并发拉，合并后取前 12 本横排）
     @State private var hot: [Work] = []
@@ -17,6 +18,7 @@ struct HomeScreen: View {
     @State private var appeared = false
     @State private var posterDetail: Work?
     @State private var showDiscover = false
+    @State private var refreshTick = 0
 
     private let columns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 9),
@@ -83,6 +85,46 @@ struct HomeScreen: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 6)
+
+                // ── 有更新：追更的漫画出新话（红点角标 + 新增话数）──
+                if !watcher.updates.isEmpty {
+                    SectionHeader(
+                        title: "有更新 · \(watcher.updates.count) 本",
+                        more: watcher.refreshing ? nil : "刷新",
+                        onMore: { refreshTick += 1 },
+                        inset: false
+                    )
+                    .padding(.horizontal, 18)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 11) {
+                            ForEach(watcher.updates) { s in
+                                NavigationLink {
+                                    DetailView(work: s.asWork)
+                                } label: {
+                                    ZStack(alignment: .topLeading) {
+                                        ComicCell(
+                                            title: s.title,
+                                            cover: s.cover,
+                                            sub: "+\(s.newCount) 话",
+                                            seed: s.title.hashValue
+                                        )
+                                        Text("+\(s.newCount)")
+                                            .font(.system(size: 9, weight: .black))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background(Capsule().fill(c.accent))
+                                            .offset(x: 6, y: -6)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 2)
+                    }
+                }
 
                 // ── 今日热门：3 列网格直接铺开（v5 极简，无大卡无横排）──
                 SectionHeader(
@@ -180,6 +222,11 @@ struct HomeScreen: View {
             DiscoverScreen()
         }
         .task { await loadHot() }
+        // 追更检查：进首页 30 分钟节流自动跑一轮；「刷新」按钮强制跑
+        .task(id: refreshTick) {
+            guard !watcher.subs.isEmpty else { return }
+            _ = await watcher.refresh(SourceEngine.shared, force: refreshTick > 0)
+        }
     }
 
     // ══════════════════════ 数据 ══════════════════════

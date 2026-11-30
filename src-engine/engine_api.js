@@ -82,6 +82,28 @@
     }
   }
 
+  /**
+   * 浅递归找「排行块」：{ options: ["value-text", ...], load: fn }。
+   * 明确跳过 explore / search 两个分支，避免把分类/搜索的 optionList 当成排行。
+   */
+  function __findRanking(s) {
+    function probe(o, depth) {
+      if (!o || typeof o !== 'object' || depth > 3) return null;
+      if (typeof o.load === 'function' && Array.isArray(o.options) && o.options.length
+        && o.options.every(function (x) { return typeof x === 'string' && x.indexOf('-') > 0; })) {
+        return o;
+      }
+      for (var k in o) {
+        if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+        if (k === 'explore' || k === 'search') continue;
+        var r = probe(o[k], depth + 1);
+        if (r) return r;
+      }
+      return null;
+    }
+    return probe(s, 0);
+  }
+
   /** 把 vendor 里的源码注册成实例 */
   function register(key, code) {
     try {
@@ -164,6 +186,10 @@
         var s = loaded[k];
         var logged = false;
         try { logged = !!sendMessage({ method: 'load_data', key: k, data_key: '__logged' }); } catch (e) { }
+        // 源自己声明了登录态判定（哔咔看 token，不写 __logged）就以源为准
+        if (!logged) {
+          try { logged = !!s.isLogged; } catch (e) { }
+        }
         var acc = s.account || null;
         return {
           key: k,
@@ -177,7 +203,10 @@
           canSearch: !!(s.search && (s.search.load || s.search.loadNext)),
           canExplore: !!s.explore,
           canFavorites: !!s.favorites,
-          needLogin: !!(acc && (acc.login || acc.loginWithCookies) && s.settings && s.settings.loginRequired)
+          needLogin: !!(acc && (acc.login || acc.loginWithCookies) && s.settings && s.settings.loginRequired),
+          // 签到能力：源自己暴露 checkin / dailyCheckIn 方法即可（宿主统一调度）
+          canCheckin: !!(s.checkin || s.dailyCheckIn),
+          checkinMethod: s.dailyCheckIn ? 'dailyCheckIn' : (s.checkin ? 'checkin' : '')
         };
       });
     },
@@ -231,6 +260,67 @@
       });
     },
 
+    /**
+     * 排行榜（源网站自己的排行）：返回该源的排行选项 [{value,text}]。
+     * 源文件里 ranking 块的位置五花八门（标准类字段 / 嵌在 categoryComics / 嵌在
+     * explore 元素里都有），这里按「options 数组 + load 函数」的特征浅递归探测。
+     * 源网站没有排行接口的源返回空数组，宿主不显示排行入口，不硬凑。
+     */
+    rankOptions: function (key) {
+      try {
+        var s = loaded[key];
+        if (!s) return [];
+        // 封面低清的源不放排行（网格放大必糊，按「源不支持就不硬凑」原则剔除）：
+        // Komiic 的封面源站只有 180x240。
+        if (key === 'Komiic') return [];
+        var rank = __findRanking(s);
+        if (rank) {
+          return (rank.options || []).map(function (o) {
+            var i = o.indexOf('-');
+            return { value: o.slice(0, i), text: o.slice(i + 1) };
+          });
+        }
+        // 分类式排行（拷贝漫画）：category「排行」的 isRanking 分支，周期 = rank 接口的 table
+        var parts = s.category && Array.isArray(s.category.parts) ? s.category.parts : [];
+        var hasCatRank = parts.some(function (pt) {
+          return pt && Array.isArray(pt.categories) && pt.categories.indexOf('排行') >= 0;
+        });
+        if (s.categoryComics && typeof s.categoryComics.load === 'function' && hasCatRank) {
+          return [
+            { value: 'day', text: '日榜' },
+            { value: 'week', text: '周榜' },
+            { value: 'month', text: '月榜' },
+            { value: 'total', text: '总榜' },
+          ];
+        }
+        return [];
+      } catch (e) { return []; }
+    },
+
+    /** 拉一份排行榜（option 来自 rankOptions 的 value，page 从 1 开始） */
+    rank: function (key, option, page) {
+      return run(async function () {
+        var s = inst(key);
+        await ensureInit(s, key);
+        var rank = __findRanking(s);
+        var r;
+        if (rank) {
+          r = await rank.load(option, page || 1);
+        } else {
+          var parts2 = s.category && Array.isArray(s.category.parts) ? s.category.parts : [];
+          var hasCatRank2 = parts2.some(function (pt) {
+            return pt && Array.isArray(pt.categories) && pt.categories.indexOf('排行') >= 0;
+          });
+          if (!(s.categoryComics && typeof s.categoryComics.load === 'function' && hasCatRank2)) {
+            throw new Error('该源没有排行接口');
+          }
+          // 拷贝式：load(「排行」, ranking, [type, table], page)
+          r = await s.categoryComics.load('排行', 'ranking', ['male', option], page || 1);
+        }
+        return { comics: (r && r.comics) || [], maxPage: (r && r.maxPage) || 1 };
+      });
+    },
+
     search: function (key, kw, optionsJson, page) {
       return run(async function () {
         var s = inst(key);
@@ -247,6 +337,25 @@
           ? await s.search.load(kw, opts, page || 1)
           : await s.search.loadNext(kw, opts, page > 1 ? String(page) : null);
         return { comics: (r && r.comics) || [], maxPage: r && r.maxPage, next: r && r.next };
+      });
+    },
+
+    /**
+     * 通用源方法调用：签到这类「源自己暴露的能力」从这走。
+     * 源 throw 的错误原样带出（error = 源里的原文，比如「今日已签到」），
+     * 成功返回 {ok:true}（或源自己的返回对象）。
+     */
+    invoke: function (key, method, argsJson) {
+      return run(async function () {
+        var s = inst(key);
+        await ensureInit(s, key);
+        var fn = s[method];
+        if (typeof fn !== 'function') throw new Error('源不支持: ' + method);
+        var args = argsJson ? JSON.parse(argsJson) : [];
+        var r = await fn.apply(s, args);
+        if (r === undefined || r === null) return { ok: true };
+        if (typeof r === 'object') return r;
+        return { ok: true, value: String(r) };
       });
     },
 
@@ -311,8 +420,39 @@
           description: d.description || '',
           tags: d.tags || {},
           groups: groups,
-          subId: d.subId || ''
+          subId: d.subId || '',
+          isFavorite: d.isFavorite === true
         };
+      });
+    },
+
+    /**
+     * 源收藏列表（s.favorites.loadComics(page, folder)）。
+     * 未登录 / 不支持时源自己抛中文错误，原样透出。
+     */
+    favorites: function (key, page) {
+      return run(async function () {
+        var s = inst(key);
+        if (!s.favorites || typeof s.favorites.loadComics !== 'function') {
+          throw new Error('该源不支持收藏');
+        }
+        await ensureInit(s, key);
+        var r = await s.favorites.loadComics(page || 1, null);
+        return { comics: (r && r.comics) || [], maxPage: (r && r.maxPage) || 1 };
+      });
+    },
+
+    /** 收藏 / 取消收藏（s.favorites.addOrDelFavorite(id, null, adding)） */
+    addFavorite: function (key, id, adding) {
+      return run(async function () {
+        var s = inst(key);
+        if (!s.favorites || typeof s.favorites.addOrDelFavorite !== 'function') {
+          throw new Error('该源不支持收藏');
+        }
+        await ensureInit(s, key);
+        var ok = await s.favorites.addOrDelFavorite(id, null, adding !== false);
+        if (typeof ok === 'boolean') return { ok: ok, favorited: adding !== false };
+        return { ok: true };
       });
     },
 

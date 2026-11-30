@@ -193,6 +193,11 @@ final class SourceEngine {
         await asyncCall("addFavorite", [jsLiteral(key), jsLiteral(id), "\(adding)"], timeout: 30)
     }
 
+    /// 详情页评论列表（detail.canComment 的源才可用）
+    func comments(key: String, comicId: String, page: Int) async -> [String: Any] {
+        await asyncCall("comments", [jsLiteral(key), jsLiteral(comicId), "\(page)"], timeout: 30)
+    }
+
     /// 通用源方法调用（禁漫签到这类「源自己暴露的能力」）。
     /// 源 throw 的错误会在返回的 error 字段里原样带出。
     func invoke(key: String, method: String, args: [Any] = [], timeout: TimeInterval = 30) async -> [String: Any] {

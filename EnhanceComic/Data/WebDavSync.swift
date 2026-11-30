@@ -24,6 +24,29 @@ enum WebDavSync {
         }
     }
 
+    // MARK: - 每日自动备份
+
+    /// 自动备份开关（SyncView 里可关；默认开）
+    static var autoBackupEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "webdav.autoBackup") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "webdav.autoBackup") }
+    }
+
+    /// 每天首次打开 App 时自动上传一次（已配置 WebDAV 且有阅读记录才做）。
+    /// 静默失败：备份是锦上添花，任何错误都不打扰用户，明天再试。
+    static func maybeAutoBackup(history: [OnlineRecord]) async {
+        guard autoBackupEnabled, loadConfig() != nil, !history.isEmpty else { return }
+        let d = UserDefaults.standard
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        guard d.string(forKey: "webdav.lastAutoBackup") != today else { return }
+        d.set(today, forKey: "webdav.lastAutoBackup")
+        if let cfg = loadConfig() {
+            _ = await upload(cfg, records: history)   // 结果不弹出，失败明天重试
+        }
+    }
+
     // MARK: - 同步包
 
     struct Bundle: Codable {

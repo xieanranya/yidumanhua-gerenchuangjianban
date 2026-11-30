@@ -102,12 +102,12 @@ struct SyncView: View {
     private func upload() async {
         busy = "upload"
         let cfg = WebDavSync.loadConfig() ?? WebDavSync.Config(url: url, user: user, pass: pass)
-        let r = await WebDavSync.upload(cfg, records: ui.history, subs: UpdateWatcher.shared.subs)
+        let r = await WebDavSync.upload(cfg, records: ui.history)
         busy = nil
         switch r {
-        case .success(let counts):
+        case .success(let count):
             ok = true
-            message = "上传成功 ✓（记录 \(counts.0) 条 · 追更 \(counts.1) 个）"
+            message = "上传成功 ✓（记录 \(count) 条）"
         case .failure(let e):
             ok = false
             message = e.localizedDescription
@@ -117,7 +117,7 @@ struct SyncView: View {
     private func restore() async {
         busy = "restore"
         let cfg = WebDavSync.loadConfig() ?? WebDavSync.Config(url: url, user: user, pass: pass)
-        let text = await WebDavSync.restoreAndMerge(cfg, ui: ui, watcher: UpdateWatcher.shared)
+        let text = await WebDavSync.restoreAndMerge(cfg, ui: ui)
         busy = nil
         ok = text.hasPrefix("恢复完成")
         message = text

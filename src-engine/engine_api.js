@@ -433,7 +433,9 @@
           tags: d.tags || {},
           groups: groups,
           subId: d.subId || '',
-          isFavorite: d.isFavorite === true
+          isFavorite: d.isFavorite === true,
+          // 详情页「评论区」的显示依据：源实现了 loadComments 才显示
+          canComment: !!(s.comic && typeof s.comic.loadComments === 'function')
         };
       });
     },
@@ -465,6 +467,23 @@
         var ok = await s.favorites.addOrDelFavorite(id, null, adding !== false);
         if (typeof ok === 'boolean') return { ok: ok, favorited: adding !== false };
         return { ok: true };
+      });
+    },
+
+    /**
+     * 详情页评论列表（s.comic.loadComments）。
+     * 只有实现了 loadComments 的源可用（nhentai / 禁漫 / 哔咔 / E-Hentai），
+     * 前端按 detail.canComment 决定显不显示评论区。
+     */
+    comments: function (key, comicId, page) {
+      return run(async function () {
+        var s = inst(key);
+        if (!s.comic || typeof s.comic.loadComments !== 'function') {
+          throw new Error('该源不支持评论');
+        }
+        await ensureInit(s, key);
+        var r = await s.comic.loadComments(comicId, null, Number(page) || 1, null);
+        return { comments: (r && r.comments) || [], maxPage: (r && r.maxPage) || 1 };
       });
     },
 

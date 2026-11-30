@@ -453,9 +453,9 @@ private fun SourceRowItem(
     HLine(Modifier.padding(start = 68.dp))
 }
 
-/** 开关关掉时整行的文字压暗，但行本身仍可点进去。 */
+/** 开关关掉时整行的文字压暗，但行本身仍可点进去。（Common.kt 里的共享版，下载中心也用） */
 @Composable
-private fun MiniSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+fun MiniSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = LocalColors.current
     Box(
         Modifier

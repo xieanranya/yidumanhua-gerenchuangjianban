@@ -291,6 +291,8 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
     var colorizeOnline = false
     /// 上色风格："anime"（动漫）/ "realistic"（写实）
     var colorizeStyle = "anime"
+    /// 自动滚动速度档位（WEBTOON/FREE 模式）：1-10，越大越快
+    var autoScrollSpeed = 5
     /// 在线页画质增强（超分 realesr-animevideov3，模型 2.4MB 随包内置）：0 关 / 1 自动（仅低清页） / 2 全页
     var superResOnline = 0
     var rightToLeft = true
@@ -327,7 +329,7 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case readingMode, onlineLayout, autoCropOnline, cropLevel, colorizeOnline, colorizeStyle, superResOnline
+        case readingMode, onlineLayout, autoCropOnline, cropLevel, colorizeOnline, colorizeStyle, superResOnline, autoScrollSpeed
         case rightToLeft, splitWidePages, autoCropWhiteBorders
         case doublePage, forceSpread
         case pageGapPercent, grayscale, autoContrast, invert, blueLight
@@ -343,6 +345,7 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
         cropLevel = min(max((try? c.decode(Int.self, forKey: .cropLevel)) ?? 1, 0), 2)
         colorizeOnline = (try? c.decode(Bool.self, forKey: .colorizeOnline)) ?? false
         colorizeStyle = (try? c.decode(String.self, forKey: .colorizeStyle)) ?? "anime"
+        autoScrollSpeed = min(max((try? c.decode(Int.self, forKey: .autoScrollSpeed)) ?? 5, 1), 10)
         superResOnline = min(max((try? c.decode(Int.self, forKey: .superResOnline)) ?? 0, 0), 2)
         rightToLeft = (try? c.decode(Bool.self, forKey: .rightToLeft)) ?? true
         splitWidePages = (try? c.decode(Bool.self, forKey: .splitWidePages)) ?? true

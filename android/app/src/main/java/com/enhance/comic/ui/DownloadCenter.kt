@@ -78,6 +78,8 @@ fun DownloadCenterScreen(
 ) {
     val c = LocalColors.current
     val tasks = DownloadManager.tasks.collectAsState().value
+    val holding = DownloadManager.holding.collectAsState().value
+    var wifiOnly by remember { mutableStateOf(DownloadManager.wifiOnly) }
     var exportTask by remember { mutableStateOf<DownloadManager.DlTask?>(null) }
     var pendingDelete by remember { mutableStateOf<DownloadManager.DlTask?>(null) }
 
@@ -89,6 +91,27 @@ fun DownloadCenterScreen(
                 if (tasks.isNotEmpty()) MiniButton("${tasks.size} 个任务", {})
             },
         )
+        // 仅 WiFi 下载开关
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(LocalColors.current.chip)
+                .clickable { wifiOnly = !wifiOnly; DownloadManager.setWifiOnly(wifiOnly) }
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("仅 WiFi 下载", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = LocalColors.current.fg)
+                Text(
+                    if (holding) "当前非 WiFi · 任务已挂起，连上 WiFi 自动续跑"
+                    else "移动流量下暂停下载，防止偷跑流量",
+                    fontSize = 10.sp, color = if (holding) LocalColors.current.warn else LocalColors.current.fg3,
+                )
+            }
+            MiniSwitch(checked = wifiOnly, onChange = { v -> wifiOnly = v; DownloadManager.setWifiOnly(v) })
+        }
         if (tasks.isEmpty()) {
             EmptyHint(
                 title = "还没有下载任务",
@@ -154,7 +177,7 @@ fun DownloadCenterScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${task.sourceName} · ${statusLine(task)}",
+                                    "${task.sourceName} · ${statusLine(task, holding)}",
                                     color = c.fg3,
                                     fontSize = 10.sp,
                                     maxLines = 1,
@@ -210,11 +233,12 @@ fun DownloadCenterScreen(
     }
 }
 
-private fun statusLine(t: DownloadManager.DlTask): String {
+private fun statusLine(t: DownloadManager.DlTask, holding: Boolean = false): String {
     val ch = t.chapters.firstOrNull { it.status == 1 }
     val tail = ch?.let { " · ${it.title}" } ?: ""
     return when (t.status) {
-        0 -> "排队中 · ${t.doneChapters}/${t.chapters.size} 话$tail"
+        0 -> if (holding) "等待 WiFi · ${t.doneChapters}/${t.chapters.size} 话$tail"
+        else "排队中 · ${t.doneChapters}/${t.chapters.size} 话$tail"
         1 -> "下载中 ${(t.progress * 100).toInt()}% · ${t.donePages}/${t.totalPages} 页$tail"
         2 -> "已暂停 · ${t.doneChapters}/${t.chapters.size} 话"
         3 -> "已下载 · ${t.chapters.size} 话 · ${t.totalPages} 页"

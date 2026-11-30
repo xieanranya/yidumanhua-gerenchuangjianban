@@ -1,7 +1,7 @@
 import Foundation
 
 /// WebDAV 数据同步（对标 PicaComic 的 WebDAV 备份）：
-/// 同步「在线阅读记录 + 追更订阅」到用户自己的 WebDAV（坚果云 / InfiniCloud 等）。
+/// 同步「在线阅读记录」到用户自己的 WebDAV（坚果云 / InfiniCloud 等）。
 /// 书架不进同步包 —— 本地书是设备上的文件，跨端路径没意义。
 enum WebDavSync {
 
@@ -30,7 +30,6 @@ enum WebDavSync {
         var v: Int = 1
         var at: Double = Date().timeIntervalSince1970
         var records: [OnlineRecord]
-        var subs: [UpdateWatcher.Sub]
     }
 
     private static let filePath = "EnhanceComic/backup.json"
@@ -80,16 +79,16 @@ enum WebDavSync {
 
     // MARK: - 上传 / 下载
 
-    /// 导出当前数据并上传。返回 (是否成功, 导出的记录条数 / 订阅条数)。
+    /// 导出当前数据并上传。返回 (是否成功, 导出的记录条数)。
     static func upload(
-        _ cfg: Config, records: [OnlineRecord], subs: [UpdateWatcher.Sub]
-    ) async -> Result<(Int, Int), Error> {
+        _ cfg: Config, records: [OnlineRecord]
+    ) async -> Result<Int, Error> {
         await ensureFolder(cfg)
         guard let base = normalizedBase(cfg) else {
             return .failure(NSError(domain: "webdav", code: -1,
                 userInfo: [NSLocalizedDescriptionKey: "服务器地址不合法"]))
         }
-        let bundle = Bundle(records: records, subs: subs)
+        let bundle = Bundle(records: records)
         guard let data = try? JSONEncoder().encode(bundle) else {
             return .failure(NSError(domain: "webdav", code: -2,
                 userInfo: [NSLocalizedDescriptionKey: "备份打包失败"]))
@@ -99,7 +98,7 @@ enum WebDavSync {
             return .failure(NSError(domain: "webdav", code: status,
                 userInfo: [NSLocalizedDescriptionKey: "上传失败（HTTP \(status)）：检查地址/账号/应用密码，以及目录是否可写"]))
         }
-        return .success((records.count, subs.count))
+        return .success(records.count)
     }
 
     /// 下载备份并解码（不做合并，合并由调用方决定）。
@@ -124,19 +123,17 @@ enum WebDavSync {
     }
 
     /// 一键恢复：下载 + 按「时间戳新者胜」合并进本机。返回描述文本。
+    /// 兼容旧备份（带 subs 字段）：多余字段解码时自动忽略。
     static func restoreAndMerge(
-        _ cfg: Config, ui: UiStore, watcher: UpdateWatcher
+        _ cfg: Config, ui: UiStore
     ) async -> String {
         let result = await download(cfg)
         switch result {
         case .failure(let e):
             return e.localizedDescription
         case .success(let bundle):
-            // mergeHistory / mergeSubs 都在主 actor（UI 数据），切过去执行
-            let (mr, ms) = await MainActor.run {
-                (ui.mergeHistory(bundle.records), watcher.mergeSubs(bundle.subs))
-            }
-            return "恢复完成：阅读记录合并 \(mr) 条 · 追更合并 \(ms) 个"
+            let mr = await MainActor.run { ui.mergeHistory(bundle.records) }
+            return "恢复完成：阅读记录合并 \(mr) 条"
         }
     }
 }

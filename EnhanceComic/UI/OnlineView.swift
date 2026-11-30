@@ -231,6 +231,10 @@ struct DetailView: View {
     @State private var busy = true
     @State private var error: String?
     @State private var reading: ReadingPayload?
+    // 站点收藏：点 ♥ = 调站点 API 收藏（源站网页上同一份，双向联动）
+    @State private var fav = false
+    @State private var favBusy = false
+    @State private var favMsg: String?
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -273,6 +277,20 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
+                    // 收藏到站点账号（与源站网页同一份收藏夹；未登录时源报中文错）
+                    Button {
+                        toggleFav()
+                    } label: {
+                        GlyphView(glyph: .heart,
+                                  tint: favBusy ? c.fg3 : (fav ? c.accent : .white),
+                                  size: 15, strokeWidth: 1.9)
+                            .frame(width: 33, height: 33)
+                            .background(Circle().fill(fav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(favBusy)
                     NavigationLink {
                         AccountView(key: entry.sourceKey, fallbackName: entry.sourceName)
                     } label: {
@@ -283,6 +301,15 @@ struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, safeTop() + 6)
                 .padding(.bottom, 8)
+
+                if let favMsg {
+                    Text(favMsg)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(c.bad)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                }
 
                 Group {
                     if busy {
@@ -558,9 +585,31 @@ struct DetailView: View {
         await MainActor.run {
             info = d
             chapters = finalFlat
+            fav = (d["isFavorite"] as? Bool) == true
+            favMsg = nil
             busy = false
             if finalFlat.isEmpty {
                 error = "这个源没有返回章节。可能需要先登录，或者换个源。"
+            }
+        }
+    }
+
+    /// 收藏 / 取消收藏：直接调站点 API，源站收藏夹立即可见（双向联动）
+    private func toggleFav() {
+        guard !favBusy else { return }
+        favBusy = true
+        favMsg = nil
+        Task {
+            let r = await SourceEngine.shared.addFavorite(
+                key: entry.sourceKey, id: entry.comicId, adding: !fav)
+            await MainActor.run {
+                favBusy = false
+                if (r["ok"] as? Bool) == true {
+                    fav.toggle()
+                    favMsg = nil
+                } else {
+                    favMsg = friendlyError(r["error"] as? String ?? "收藏操作失败")
+                }
             }
         }
     }
@@ -715,7 +764,7 @@ struct AccountView: View {
                                     FavoritesView(key: key, fallbackName: name)
                                 } label: {
                                     HStack(spacing: 10) {
-                                        GlyphView(glyph: .bookmark, tint: c.accent, size: 15, strokeWidth: 1.9)
+                                        GlyphView(glyph: .heart, tint: c.accent, size: 15, strokeWidth: 1.9)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text("我的收藏")
                                                 .font(.system(size: 13.5, weight: .semibold))

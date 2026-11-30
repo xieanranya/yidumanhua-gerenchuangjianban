@@ -230,6 +230,10 @@ struct DetailView: View {
     @State private var busy = true
     @State private var error: String?
     @State private var reading: ReadingPayload?
+    // 站点收藏（nhentai / 绅士漫画这类带 favorites 的源；未登录时源报中文错）
+    @State private var fav = false
+    @State private var favBusy = false
+    @State private var favMsg: String?
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -272,6 +276,20 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
+                    // 收藏（带 favorites 的源；未登录源会报中文错）
+                    Button {
+                        toggleFav()
+                    } label: {
+                        GlyphView(glyph: .bookmark,
+                                  tint: favBusy ? c.fg3 : (fav ? c.accent : .white),
+                                  size: 15, strokeWidth: 1.9)
+                            .frame(width: 33, height: 33)
+                            .background(Circle().fill(fav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(favBusy)
                     NavigationLink {
                         AccountView(key: entry.sourceKey, fallbackName: entry.sourceName)
                     } label: {
@@ -282,6 +300,15 @@ struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, safeTop() + 6)
                 .padding(.bottom, 8)
+
+                if let favMsg {
+                    Text(favMsg)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(c.bad)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                }
 
                 Group {
                     if busy {
@@ -557,9 +584,30 @@ struct DetailView: View {
         await MainActor.run {
             info = d
             chapters = finalFlat
+            fav = (d["isFavorite"] as? Bool) == true
+            favMsg = nil
             busy = false
             if finalFlat.isEmpty {
                 error = "这个源没有返回章节。可能需要先登录，或者换个源。"
+            }
+        }
+    }
+
+    /// 收藏 / 取消收藏（详情页 ♥；未登录时源抛中文错显示在顶栏下方）
+    private func toggleFav() {
+        guard !favBusy else { return }
+        favBusy = true
+        favMsg = nil
+        Task {
+            let r = await SourceEngine.shared.addFavorite(
+                key: entry.sourceKey, id: entry.comicId, adding: !fav)
+            await MainActor.run {
+                favBusy = false
+                if (r["ok"] as? Bool) == true {
+                    fav.toggle()
+                } else {
+                    favMsg = r["error"] as? String ?? "收藏操作失败"
+                }
             }
         }
     }
@@ -707,6 +755,28 @@ struct AccountView: View {
                                         .padding(.top, 4)
                                 }
                                 infoRows
+                            }
+                            // 源收藏入口：带 favorites 且已登录才显示（nhentai / 绅士漫画）
+                            if logged, (info["canFavorites"] as? Bool) == true {
+                                NavigationLink {
+                                    FavoritesView(key: key, fallbackName: name)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        GlyphView(glyph: .bookmark, tint: c.accent, size: 15, strokeWidth: 1.9)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("我的收藏")
+                                                .font(.system(size: 13.5, weight: .semibold))
+                                                .foregroundColor(c.fg)
+                                            Text("站点收藏 · 点开阅读")
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(c.fg3)
+                                        }
+                                        Spacer(minLength: 0)
+                                        GlyphView(glyph: .right, tint: c.fg3, size: 13, strokeWidth: 1.9)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .buttonStyle(.plain)
                             }
                             MiniButton(text: busy ? "退出中…" : "退出登录", enabled: !busy) {
                                 Task { await logout() }
@@ -1604,5 +1674,114 @@ private struct ZoomablePage<Content: View>: View {
                         }
                     }
             )
+    }
+}
+
+/// 源收藏列表（nhentai / 绅士漫画这类带 favorites 的源，需登录）：分页网格 + 手动翻页
+struct FavoritesView: View {
+    let key: String
+    let fallbackName: String
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appColors) private var c
+
+    @State private var rows: [ComicRow] = []
+    @State private var page = 1
+    @State private var maxPage = 1
+    @State private var busy = true
+    @State private var more = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SubHeader(title: "我的收藏 · \(fallbackName)", subtitle: nil, onBack: { dismiss() })
+            HLine()
+            if busy && rows.isEmpty {
+                LoadingBox(height: 220)
+            } else if rows.isEmpty {
+                VStack(spacing: 10) {
+                    EmptyHint(
+                        title: (message?.contains("登录")) == true ? "还没登录" : "收藏是空的",
+                        message: message ?? "登录后就能看到你在站点上收藏的本子",
+                        glyph: .bookmark
+                    )
+                    MiniButton(text: "重新加载", accent: true) { Task { await load(1) } }
+                }
+                .padding(.bottom, 40)
+            } else {
+                ScrollView {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 12),
+                            GridItem(.flexible(), spacing: 12),
+                            GridItem(.flexible(), spacing: 12),
+                        ],
+                        spacing: 14
+                    ) {
+                        ForEach(rows) { r in
+                            NavigationLink {
+                                DetailView(work: Work(
+                                    norm: key + "|" + r.comicId,
+                                    title: r.title,
+                                    cover: r.cover,
+                                    entries: [WorkEntry(
+                                        sourceKey: key, sourceName: fallbackName,
+                                        comicId: r.comicId, title: r.title, cover: r.cover
+                                    )]
+                                ))
+                            } label: {
+                                ComicCell(title: r.title, cover: r.cover, sub: r.sub, seed: r.title.hashValue)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+
+                    if let message {
+                        Text(message)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(c.bad)
+                            .padding(.top, 8)
+                    }
+                    if page < maxPage {
+                        MiniButton(text: more ? "加载中…" : "加载更多（\(page)/\(maxPage) 页）", enabled: !more) {
+                            Task { await load(page + 1) }
+                        }
+                        .padding(.top, 6)
+                    } else {
+                        Text("没有更多了")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(c.fg3)
+                            .padding(.top, 8)
+                    }
+                }
+            }
+        }
+        .background(c.bg.ignoresSafeArea())
+        .task { await load(1) }
+    }
+
+    private func load(_ pageNo: Int) async {
+        if pageNo > 1 && more { return }
+        await MainActor.run {
+            if pageNo == 1 { busy = true } else { more = true }
+            message = nil
+        }
+        let r = await SourceEngine.shared.favorites(key: key, page: pageNo)
+        let ok = (r["ok"] as? Bool) == true
+        let d = r["data"] as? [String: Any]
+        let list = ok ? parseSearchComics(d ?? [:], sourceKey: key, sourceName: fallbackName) : []
+        await MainActor.run {
+            busy = false
+            more = false
+            if ok {
+                rows = pageNo == 1 ? list : rows + list
+                page = pageNo
+                maxPage = max(1, d?["maxPage"] as? Int ?? 1)
+            } else {
+                message = r["error"] as? String ?? "加载失败"
+            }
+        }
     }
 }

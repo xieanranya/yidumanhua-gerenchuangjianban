@@ -231,10 +231,17 @@ struct DetailView: View {
     @State private var busy = true
     @State private var error: String?
     @State private var reading: ReadingPayload?
-    // 站点收藏：点 ♥ = 调站点 API 收藏（源站网页上同一份，双向联动）
-    @State private var fav = false
-    @State private var favBusy = false
-    @State private var favMsg: String?
+    // 双收藏：♥ 本地收藏（App 内书架，不依赖源站账号）+ ♥+ 站点收藏（源站账号，双向联动）
+    @State private var siteFav = false
+    @State private var siteFavBusy = false
+    @State private var siteFavMsg: String?
+    @State private var localFav = false
+    // 详情页评论（detail.canComment 为 true 的源才加载）
+    @State private var comments: [CommentRow] = []
+    @State private var commentsBusy = false
+    @State private var commentsError: String?
+    @State private var commentPage = 1
+    @State private var commentMaxPage = 1
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -277,20 +284,33 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
-                    // 收藏到站点账号（与源站网页同一份收藏夹；未登录时源报中文错）
+                    // 本地收藏：进 App 自己的书架（跨源聚合，不依赖源站登录）
                     Button {
-                        toggleFav()
+                        toggleLocalFav()
                     } label: {
                         GlyphView(glyph: .heart,
-                                  tint: favBusy ? c.fg3 : (fav ? c.accent : .white),
+                                  tint: localFav ? c.accent : .white,
                                   size: 15, strokeWidth: 1.9)
                             .frame(width: 33, height: 33)
-                            .background(Circle().fill(fav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
+                            .background(Circle().fill(localFav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .disabled(favBusy)
+                    // 站点收藏：收藏到源站账号（与源站网页同一份收藏夹；未登录时源报中文错）
+                    Button {
+                        toggleSiteFav()
+                    } label: {
+                        GlyphView(glyph: .heartPlus,
+                                  tint: siteFavBusy ? c.fg3 : (siteFav ? c.accent : .white),
+                                  size: 15, strokeWidth: 1.9)
+                            .frame(width: 33, height: 33)
+                            .background(Circle().fill(siteFav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(siteFavBusy)
                     NavigationLink {
                         AccountView(key: entry.sourceKey, fallbackName: entry.sourceName)
                     } label: {
@@ -302,8 +322,8 @@ struct DetailView: View {
                 .padding(.top, safeTop() + 6)
                 .padding(.bottom, 8)
 
-                if let favMsg {
-                    Text(favMsg)
+                if let siteFavMsg {
+                    Text(siteFavMsg)
                         .font(.system(size: 10.5))
                         .foregroundColor(c.bad)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -371,6 +391,7 @@ struct DetailView: View {
                         continueButton
                         downloadButton
                         chapterGrid
+                        commentsSection
                     }
                 }
             }
@@ -543,6 +564,106 @@ struct DetailView: View {
         }
     }
 
+    /// 评论区块：detail.canComment 的源（nhentai / 禁漫 / 哔咔 / E-Hentai）才显示
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if (info["canComment"] as? Bool) == true {
+                SectionHeader(title: "评论", inset: false)
+                    .padding(.horizontal, 18)
+                if commentsBusy && comments.isEmpty {
+                    LoadingBox(height: 110)
+                } else if let commentsError, comments.isEmpty {
+                    Text(commentsError)
+                        .font(.system(size: 11))
+                        .foregroundColor(c.fg3)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 6)
+                } else if comments.isEmpty {
+                    Text("还没有评论")
+                        .font(.system(size: 11))
+                        .foregroundColor(c.fg3)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 6)
+                } else {
+                    ForEach(comments) { cm in
+                        HStack(alignment: .top, spacing: 10) {
+                            if cm.avatar.isEmpty {
+                                ZStack {
+                                    Circle().fill(c.chip)
+                                    Text(String(cm.userName.prefix(1).uppercased()))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(c.fg2)
+                                }
+                            } else {
+                                RemoteImage(url: cm.avatar, contentMode: .fill, maxPixel: 120)
+                                    .clipShape(Circle())
+                            }
+                            .frame(width: 32, height: 32)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(cm.userName.isEmpty ? "匿名" : cm.userName)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(c.fg)
+                                    Spacer(minLength: 0)
+                                    Text(cm.time)
+                                        .font(.system(size: 10))
+                                        .foregroundColor(c.fg3)
+                                }
+                                Text(cm.content)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(c.fg2)
+                                    .lineSpacing(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                                .padding(.horizontal, 18)
+                        }
+                    }
+                    if commentPage < commentMaxPage {
+                        MiniButton(text: commentsBusy ? "加载中…" : "更多评论", enabled: !commentsBusy) {
+                            Task { await loadComments(commentPage + 1) }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
+    private func loadComments(_ pageNo: Int) async {
+        await MainActor.run { commentsBusy = true }
+        let r = await SourceEngine.shared.comments(
+            key: entry.sourceKey, comicId: entry.comicId, page: pageNo)
+        await MainActor.run {
+            commentsBusy = false
+            guard (r["ok"] as? Bool) == true, let d = r["data"] as? [String: Any] else {
+                commentsError = friendlyError(r["error"] as? String ?? "评论加载失败")
+                return
+            }
+            commentMaxPage = d["maxPage"] as? Int ?? 1
+            commentPage = pageNo
+            let arr = d["comments"] as? [[String: Any]] ?? []
+            let parsed: [CommentRow] = arr.compactMap { o in
+                let content = (o["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !content.isEmpty else { return nil }
+                return CommentRow(
+                    id: o["id"] as? String ?? UUID().uuidString,
+                    userName: o["userName"] as? String ?? "",
+                    avatar: o["avatar"] as? String ?? "",
+                    content: content,
+                    time: o["time"] as? String ?? ""
+                )
+            }
+            if pageNo <= 1 { comments = parsed } else { comments += parsed }
+        }
+    }
+
     private func load(_ index: Int) async {
         let e = work.entries[min(index, work.entries.count - 1)]
         await MainActor.run {
@@ -585,30 +706,46 @@ struct DetailView: View {
         await MainActor.run {
             info = d
             chapters = finalFlat
-            fav = (d["isFavorite"] as? Bool) == true
-            favMsg = nil
+            siteFav = (d["isFavorite"] as? Bool) == true
+            siteFavMsg = nil
+            localFav = LocalFavorites.shared.has(e.sourceKey, e.comicId)
             busy = false
             if finalFlat.isEmpty {
                 error = "这个源没有返回章节。可能需要先登录，或者换个源。"
             }
+            comments = []
+            commentsError = nil
+            commentPage = 1
+            commentMaxPage = 1
+        }
+        if (info["canComment"] as? Bool) == true {
+            await loadComments(1)
         }
     }
 
-    /// 收藏 / 取消收藏：直接调站点 API，源站收藏夹立即可见（双向联动）
-    private func toggleFav() {
-        guard !favBusy else { return }
-        favBusy = true
-        favMsg = nil
+    /// 本地收藏：进 App 自己的收藏夹（跨源聚合，「我的 → 收藏 → 本地收藏」查看）
+    private func toggleLocalFav() {
+        localFav = LocalFavorites.shared.toggle(
+            sourceKey: entry.sourceKey, sourceName: entry.sourceName,
+            comicId: entry.comicId, title: title, cover: cover
+        )
+    }
+
+    /// 站点收藏：直接调站点 API，源站收藏夹立即可见（双向联动）
+    private func toggleSiteFav() {
+        guard !siteFavBusy else { return }
+        siteFavBusy = true
+        siteFavMsg = nil
         Task {
             let r = await SourceEngine.shared.addFavorite(
-                key: entry.sourceKey, id: entry.comicId, adding: !fav)
+                key: entry.sourceKey, id: entry.comicId, adding: !siteFav)
             await MainActor.run {
-                favBusy = false
+                siteFavBusy = false
                 if (r["ok"] as? Bool) == true {
-                    fav.toggle()
-                    favMsg = nil
+                    siteFav.toggle()
+                    siteFavMsg = nil
                 } else {
-                    favMsg = friendlyError(r["error"] as? String ?? "收藏操作失败")
+                    siteFavMsg = friendlyError(r["error"] as? String ?? "收藏操作失败")
                 }
             }
         }
@@ -1157,6 +1294,9 @@ struct OnlineReader: View {
     @State private var scrollTick = 0
     /// 自动滚动（竖条 / 自由模式）：开启后匀速下滚，滚到底自动接下一话
     @State private var autoScrolling = false
+    /// 下一话预加载：记录「已经为哪一章预取过」，每章只做一次
+    @State private var prefetchedChapter: Int? = nil
+    @State private var nextPrefetchTask: Task<Void, Never>? = nil
 
     init(payload: ReadingPayload) {
         self.payload = payload
@@ -1366,6 +1506,57 @@ struct OnlineReader: View {
         .onChange(of: store.prefs.onlineLayout) { newValue in
             // 换阅读器类型时把位置带过去，别又从第 1 页开始
             if newValue == .double { current = (current / 2) * 2 }
+        }
+        .onChange(of: current) { _ in maybePrefetchNext() }
+    }
+
+    // MARK: - 下一话预加载
+
+    /// 读到当前话 70% 就在后台把下一话的图拉进缓存（Aidoku 式智能预载），
+    /// 翻章时 RemoteImage 直接命中缓存，白屏等待消失。每章只触发一次，静默失败。
+    private func maybePrefetchNext() {
+        guard total > 0, current >= Int(Double(total) * 0.7) else { return }
+        guard chapterIndex + 1 < chapters.count else { return }
+        let nextIdx = chapterIndex + 1
+        guard prefetchedChapter != nextIdx else { return }
+        prefetchedChapter = nextIdx
+        let (nextId, _) = chapters[nextIdx]
+        let crop = cropLevel, colorize = colorizeLevel, sr = srMode
+        let width = UIScreen.main.bounds.width * 3
+        nextPrefetchTask?.cancel()
+        nextPrefetchTask = Task {
+            let r = await SourceEngine.shared.pages(key: sourceKey, comicId: comicId, epId: nextId)
+            guard (r["ok"] as? Bool) == true, let d = r["data"] as? [String: Any] else { return }
+            var warm: [(url: String, headers: [String: String], num: Int)] = []
+            if (d["lazy"] as? Bool) == true {
+                // 惰性源：逐页解真地址（只预热前 5 张，省流量；剩下的翻过去再解也不卡）
+                let n = d["count"] as? Int ?? 0
+                for i in 0..<min(n, 5) {
+                    if Task.isCancelled { return }
+                    let p = await SourceEngine.shared.pageImage(
+                        key: sourceKey, comicId: comicId, epId: nextId, index: i)
+                    if let dd = p["data"] as? [String: Any],
+                       let u = dd["url"] as? String, !u.isEmpty {
+                        var m: [String: String] = [:]
+                        if let h = dd["headers"] as? [String: Any] {
+                            for (k, v) in h { if let s = v as? String, !s.isEmpty { m[k] = s } }
+                        }
+                        let num = (dd["descramble"] as? [String: Any])?["num"] as? Int ?? 0
+                        warm.append((u, m, num))
+                    }
+                }
+            } else {
+                for u in (d["images"] as? [String] ?? []).prefix(5) {
+                    warm.append((u, [:], 0))
+                }
+            }
+            for w in warm {
+                if Task.isCancelled { return }
+                _ = await RemoteImageLoader.shared.image(
+                    w.url, headers: w.headers, num: w.num,
+                    maxPixel: width, crop: crop, colorize: colorize, sr: sr
+                )
+            }
         }
     }
 

@@ -56,6 +56,11 @@
       "key": "htmanga",
       "label": "绅士漫画",
       "note": "wnacg.com / wnacg.org 均被墙，只能开代理用。不做别名。"
+    },
+    {
+      "key": "nhentai",
+      "label": "nhentai",
+      "note": "全站被墙，只能开代理用。API（/api/v2）不做 Cloudflare 挑战免 Cookie 可用；HTML 页有挑战但源不依赖（收藏走 access_token）。2026-11 老版 /api/galleries 已下线换 v2。不做别名。"
     }
   ]
 }

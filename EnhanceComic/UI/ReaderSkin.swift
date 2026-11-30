@@ -71,6 +71,7 @@ enum Glyph {
     case bell           // 追更（详情页订阅按钮）
     case cloud          // WebDAV 同步（我的页入口）
     case rank           // 排行榜（底部 Tab）
+    case heart          // 收藏（我的页收藏管理入口 / 账号页收藏行）
 }
 
 private struct GlyphInk {
@@ -190,6 +191,23 @@ private func glyphInk(_ glyph: Glyph, _ k: CGFloat) -> [GlyphInk] {
             p.addLine(to: point(12, 16.2))
             p.addLine(to: point(7, 20.2))
             p.closeSubpath()
+        }
+    case .heart:
+        // 经典心形：底部尖点，两侧对称圆瓣，顶部中央浅凹
+        stroke { p in
+            p.move(to: point(12, 19.6))
+            p.addCurve(to: point(4.6, 9.9),
+                       control1: point(8.6, 17.1), control2: point(4.6, 13.9))
+            p.addCurve(to: point(9.1, 5.2),
+                       control1: point(4.6, 7.2), control2: point(6.6, 5.2))
+            p.addCurve(to: point(12, 6.9),
+                       control1: point(10.4, 5.2), control2: point(11.5, 5.9))
+            p.addCurve(to: point(14.9, 5.2),
+                       control1: point(12.5, 5.9), control2: point(13.6, 5.2))
+            p.addCurve(to: point(19.4, 9.9),
+                       control1: point(17.4, 5.2), control2: point(19.4, 7.2))
+            p.addCurve(to: point(12, 19.6),
+                       control1: point(19.4, 13.9), control2: point(15.4, 17.1))
         }
 
     case .gear:

@@ -727,9 +727,6 @@ private fun DetailScreen(
     var pending by remember { mutableStateOf<String?>(null) }
     var sourceName by remember { mutableStateOf(title) }
     // 站点收藏（nhentai / 绅士漫画这类带 favorites 的源；未登录时源报中文错）
-    var fav by remember(d) { mutableStateOf(d?.optBoolean("isFavorite") == true) }
-    var favBusy by remember { mutableStateOf(false) }
-    var favMsg by remember { mutableStateOf<String?>(null) }
 
     // 详情页只有源 key，没有源名；存阅读记录和开账号页都要用它
     LaunchedEffect(key) {
@@ -956,39 +953,10 @@ private fun DetailScreen(
                                 .width(40.dp)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (fav) c.accent.copy(alpha = 0.14f) else c.chip)
-                                .clickable {
-                                    if (favBusy) return@clickable
-                                    favBusy = true
-                                    favMsg = null
-                                    scope.launch {
-                                        val r = engine.addFavorite(key, id, !fav)
-                                        favBusy = false
-                                        if (r.optBoolean("ok")) fav = !fav
-                                        else favMsg = r.optString("error", "收藏操作失败")
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (favBusy) {
-                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.accent)
-                            } else {
-                                GlyphView(Glyph.BOOKMARK, if (fav) c.accent else c.fg2, 17.dp)
-                            }
-                        }
-                        Box(
-                            Modifier
-                                .width(40.dp)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
                                 .background(c.chip)
                                 .clickable { onAccount(sourceName) },
                             contentAlignment = Alignment.Center,
                         ) { GlyphView(Glyph.USER, c.fg2, 18.dp) }
-                    }
-                    favMsg?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(it, color = c.bad, fontSize = 11.sp)
                     }
                 }
 

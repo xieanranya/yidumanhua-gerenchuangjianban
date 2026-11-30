@@ -231,12 +231,6 @@ struct DetailView: View {
     @State private var busy = true
     @State private var error: String?
     @State private var reading: ReadingPayload?
-    // 站点收藏（nhentai / 绅士漫画这类带 favorites 的源；未登录时源报中文错）
-    @State private var fav = false
-    @State private var favBusy = false
-    @State private var favMsg: String?
-    // 追更订阅（有新话时首页「有更新」分区提示）
-    @State private var watched = false
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -279,33 +273,6 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
-                    // 追更：订阅后首页「有更新」分区会在出新话时提示
-                    Button {
-                        toggleWatch()
-                    } label: {
-                        GlyphView(glyph: .bell,
-                                  tint: watched ? c.accent : .white,
-                                  size: 15, strokeWidth: 1.9)
-                            .frame(width: 33, height: 33)
-                            .background(Circle().fill(watched ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    // 收藏（带 favorites 的源；未登录源会报中文错）
-                    Button {
-                        toggleFav()
-                    } label: {
-                        GlyphView(glyph: .bookmark,
-                                  tint: favBusy ? c.fg3 : (fav ? c.accent : .white),
-                                  size: 15, strokeWidth: 1.9)
-                            .frame(width: 33, height: 33)
-                            .background(Circle().fill(fav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(favBusy)
                     NavigationLink {
                         AccountView(key: entry.sourceKey, fallbackName: entry.sourceName)
                     } label: {
@@ -316,15 +283,6 @@ struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, safeTop() + 6)
                 .padding(.bottom, 8)
-
-                if let favMsg {
-                    Text(favMsg)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(c.bad)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 4)
-                }
 
                 Group {
                     if busy {
@@ -600,51 +558,9 @@ struct DetailView: View {
         await MainActor.run {
             info = d
             chapters = finalFlat
-            fav = (d["isFavorite"] as? Bool) == true
-            favMsg = nil
-            // 追更：已订阅就把快照对齐到当前章节数并清红点
-            watched = UpdateWatcher.shared.watched(e.sourceKey, e.comicId)
-            if watched {
-                UpdateWatcher.shared.noteOpened(
-                    sourceKey: e.sourceKey, comicId: e.comicId, chapters: finalFlat.count)
-            }
             busy = false
             if finalFlat.isEmpty {
                 error = "这个源没有返回章节。可能需要先登录，或者换个源。"
-            }
-        }
-    }
-
-    /// 追更 / 退订：订阅后首页「有更新」分区会在出新话时提示。
-    private func toggleWatch() {
-        let watchedNow = UpdateWatcher.shared.watched(entry.sourceKey, entry.comicId)
-        UpdateWatcher.shared.setWatched(
-            !watchedNow,
-            sourceKey: entry.sourceKey, sourceName: entry.sourceName,
-            comicId: entry.comicId, title: title, cover: cover,
-            chapters: chapters.count
-        )
-        watched = !watchedNow
-        favMsg = watched
-            ? "已追更 · 这个作品出新话时首页会提示"
-            : "已取消追更"
-    }
-
-    /// 收藏 / 取消收藏（详情页 ♥；未登录时源抛中文错显示在顶栏下方）
-    private func toggleFav() {
-        guard !favBusy else { return }
-        favBusy = true
-        favMsg = nil
-        Task {
-            let r = await SourceEngine.shared.addFavorite(
-                key: entry.sourceKey, id: entry.comicId, adding: !fav)
-            await MainActor.run {
-                favBusy = false
-                if (r["ok"] as? Bool) == true {
-                    fav.toggle()
-                } else {
-                    favMsg = friendlyError(r["error"] as? String ?? "收藏操作失败")
-                }
             }
         }
     }

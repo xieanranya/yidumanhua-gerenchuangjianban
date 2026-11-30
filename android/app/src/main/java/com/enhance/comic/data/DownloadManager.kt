@@ -104,10 +104,12 @@ object DownloadManager {
     private var netCallback: Any? = null
 
     fun isWifi(): Boolean {
-        val cm = context ?: return true
+        val ctx = context ?: return true
         return runCatching {
-            val n = cm.getActiveNetwork() ?: return false
-            val caps = cm.getNetworkCapabilities(n) ?: return false
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager ?: return@runCatching true
+            val n = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(n) ?: return@runCatching false
             caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
                 caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
         }.getOrDefault(true)

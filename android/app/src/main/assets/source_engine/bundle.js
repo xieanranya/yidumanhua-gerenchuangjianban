@@ -2469,8 +2469,39 @@ __SOURCE_CODE["mh18"] = "/** @type {import('./_venera_.js')} */\nclass MH18 exte
           description: d.description || '',
           tags: d.tags || {},
           groups: groups,
-          subId: d.subId || ''
+          subId: d.subId || '',
+          isFavorite: d.isFavorite === true
         };
+      });
+    },
+
+    /**
+     * 源收藏列表（s.favorites.loadComics(page, folder)）。
+     * 未登录 / 不支持时源自己抛中文错误，原样透出。
+     */
+    favorites: function (key, page) {
+      return run(async function () {
+        var s = inst(key);
+        if (!s.favorites || typeof s.favorites.loadComics !== 'function') {
+          throw new Error('该源不支持收藏');
+        }
+        await ensureInit(s, key);
+        var r = await s.favorites.loadComics(page || 1, null);
+        return { comics: (r && r.comics) || [], maxPage: (r && r.maxPage) || 1 };
+      });
+    },
+
+    /** 收藏 / 取消收藏（s.favorites.addOrDelFavorite(id, null, adding)） */
+    addFavorite: function (key, id, adding) {
+      return run(async function () {
+        var s = inst(key);
+        if (!s.favorites || typeof s.favorites.addOrDelFavorite !== 'function') {
+          throw new Error('该源不支持收藏');
+        }
+        await ensureInit(s, key);
+        var ok = await s.favorites.addOrDelFavorite(id, null, adding !== false);
+        if (typeof ok === 'boolean') return { ok: ok, favorited: adding !== false };
+        return { ok: true };
       });
     },
 

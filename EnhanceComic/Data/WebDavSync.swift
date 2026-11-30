@@ -132,9 +132,11 @@ enum WebDavSync {
         case .failure(let e):
             return e.localizedDescription
         case .success(let bundle):
-            let mergedRecords = ui.mergeHistory(bundle.records)
-            let mergedSubs = watcher.mergeSubs(bundle.subs)
-            return "恢复完成：阅读记录合并 \(mergedRecords) 条 · 追更合并 \(mergedSubs) 个"
+            // mergeHistory / mergeSubs 都在主 actor（UI 数据），切过去执行
+            let (mr, ms) = await MainActor.run {
+                (ui.mergeHistory(bundle.records), watcher.mergeSubs(bundle.subs))
+            }
+            return "恢复完成：阅读记录合并 \(mr) 条 · 追更合并 \(ms) 个"
         }
     }
 }

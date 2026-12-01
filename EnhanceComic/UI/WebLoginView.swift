@@ -125,6 +125,9 @@ struct WebLoginView: View {
             // 规则是 "d_" + key + "_" + field，__webviewCookie 自带双下划线 ——
             // 1.9.102 就是这里少写了一个下划线，兜底永远读不到，怎么测都一样失败。
             UserDefaults.standard.set(header, forKey: "d_\(key)___webviewCookie")
+            // Keychain 镜像：卸载重装后 UserDefaults 会被清，Keychain 不会 ——
+            // 引擎 load_data 读不到时自动从这里回灌，登录不掉。
+            KeychainKV.set("d_\(key)___webviewCookie", header)
             let r = await SourceEngine.shared.loginWithCookieString(
                 key: key, url: url, cookie: header
             )

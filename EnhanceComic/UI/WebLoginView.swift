@@ -117,6 +117,11 @@ struct WebLoginView: View {
 
     private func send(_ header: String) {
         Task {
+            // 釜底抽薪：Cookie 串直接存 UserDefaults（d_<key>__webviewCookie）。
+            // 引擎 jar / HTTPCookieStorage 这条链有过静默失败（写进去了读出来是空），
+            // 这份字符串副本是永远可靠的兜底——http 请求拼 Cookie 头和源的 tokens()
+            // 在 jar 读不到时都会回退到这里。
+            UserDefaults.standard.set(header, forKey: "d_\(key)__webviewCookie")
             let r = await SourceEngine.shared.loginWithCookieString(
                 key: key, url: url, cookie: header
             )

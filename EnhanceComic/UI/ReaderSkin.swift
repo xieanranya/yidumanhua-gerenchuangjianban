@@ -45,16 +45,17 @@ func skinFor(_ light: Bool) -> Skin { light ? .light : .dark }
 
 /// Reading panels, one per tool icon.
 enum ReaderPanel: Equatable {
-    case none, gap, filter, turn, layout, bookmark, settings
+    case none, root, gap, filter, turn, layout, bookmark, settings
 
     var title: String {
         switch self {
+        case .root: return "阅读设置"
         case .gap: return "页面间距"
-        case .filter: return "滤镜"
+        case .filter: return "滤镜与画质"
         case .turn: return "翻页方式"
-        case .layout: return "页面布局"
+        case .layout: return "页面布局与缩放"
         case .bookmark: return "书签"
-        case .settings: return "设置"
+        case .settings: return "亮度与背景"
         case .none: return ""
         }
     }
@@ -421,30 +422,6 @@ struct GlyphView: View {
 
 // ================================================================================== top chrome
 
-private struct ToolItem: View {
-    let glyph: Glyph
-    let label: String
-    let active: Bool
-    let skin: Skin
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                GlyphView(glyph: glyph, tint: active ? skin.accent : skin.fg, size: 21)
-                Text(label)
-                    .font(.system(size: 8.5))
-                    .foregroundColor(active ? skin.accent : skin.dim)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 struct ReaderTopChrome: View {
     let title: String
     let pageLabel: String
@@ -468,83 +445,80 @@ struct ReaderTopChrome: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            titleRow
-            toolRow
+            pillRow
             if panel != .none { panelBody }
         }
-        .background(skin.chrome.ignoresSafeArea(edges: .top))
     }
 
-    private var titleRow: some View {
-        HStack(spacing: 0) {
-            Button(action: onBack) {
-                GlyphView(glyph: .back, tint: skin.fg, size: 21)
-                    .frame(width: 44, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 14.5, weight: .medium))
-                    .foregroundColor(skin.fg)
-                    .lineLimit(1)
-                Text(pageLabel)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(skin.dim)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 8)
-
-            Button(action: onMenu) {
-                GlyphView(glyph: .more, tint: skin.fg, size: 21)
-                    .frame(width: 44, height: 46)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .frame(height: 46)
-    }
-
-    private var toolRow: some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ToolItem(glyph: .gap, label: "页面间距", active: panel == .gap, skin: skin) {
-                        panel = panel == .gap ? .none : .gap
-                    }
-                    ToolItem(glyph: .filter, label: "滤镜", active: panel == .filter || filtered, skin: skin) {
-                        panel = panel == .filter ? .none : .filter
-                    }
-                    ToolItem(glyph: .turn, label: "翻页方式", active: panel == .turn, skin: skin) {
-                        panel = panel == .turn ? .none : .turn
-                    }
-                    ToolItem(
-                        glyph: .layout,
-                        label: "页面布局",
-                        active: panel == .layout || prefs.doublePage || prefs.scaleMode != .fit,
-                        skin: skin
-                    ) {
-                        panel = panel == .layout ? .none : .layout
-                    }
-                    ToolItem(glyph: .bookmark, label: "书签", active: marked, skin: skin) {
-                        panel = panel == .bookmark ? .none : .bookmark
-                    }
-                    if hasChapters {
-                        ToolItem(glyph: .list, label: "目录", active: false, skin: skin, action: onChapters)
-                    }
-                    ToolItem(glyph: .gear, label: "设置", active: panel == .settings, skin: skin) {
-                        panel = panel == .settings ? .none : .settings
-                    }
-                    Color.clear.frame(width: 12)
+    // ── v2：浮动玻璃胶囊（返回+标题 / 目录 / 设置 / ⋯），不再整条横栏 ──
+    private var pillRow: some View {
+        HStack(spacing: 9) {
+            HStack(spacing: 8) {
+                Button(action: onBack) {
+                    GlyphView(glyph: .back, tint: skin.fg, size: 16, strokeWidth: 1.8)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(skin.fg)
+                        .lineLimit(1)
+                    Text(pageLabel)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(skin.dim)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            GlyphView(glyph: .right, tint: skin.dim, size: 14)
-                .frame(width: 22, height: 52)
+            .padding(.leading, 5)
+            .padding(.trailing, 12)
+            .frame(height: 44)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().stroke(skin.dim.opacity(0.28), lineWidth: 1))
+            .clipShape(Capsule())
+
+            if hasChapters {
+                pillButton(.list, "目录") { onChapters() }
+            }
+            pillButton(.gear, "设置", active: panel != .none) {
+                panel = panel == .none ? .root : .none
+            }
+            Button(action: onMenu) {
+                GlyphView(glyph: .more, tint: skin.fg, size: 15, strokeWidth: 1.9)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().stroke(skin.dim.opacity(0.28), lineWidth: 1))
+                    .clipShape(Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
         }
-        .frame(height: 52)
-        .background(skin.bar)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+    }
+
+    private func pillButton(
+        _ g: Glyph, _ label: String, active: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                GlyphView(glyph: g, tint: active ? skin.accent : skin.fg, size: 14, strokeWidth: 1.8)
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(active ? skin.accent : skin.fg)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().stroke(active ? skin.accent.opacity(0.65) : skin.dim.opacity(0.28), lineWidth: 1))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var panelBody: some View {
@@ -554,8 +528,11 @@ struct ReaderTopChrome: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(skin.fg)
                 Spacer(minLength: 0)
-                Button { panel = .none } label: {
-                    Text("关闭")
+                // 两层面板：根层「关闭」，子层「返回」根列表
+                Button {
+                    panel = panel == .root ? .none : .root
+                } label: {
+                    Text(panel == .root ? "关闭" : "返回")
                         .font(.system(size: 11))
                         .foregroundColor(skin.dim)
                         .padding(.horizontal, 8)
@@ -567,6 +544,14 @@ struct ReaderTopChrome: View {
             .padding(.bottom, 4)
 
             switch panel {
+            case .root:
+                // 第一层：入口行（一屏只干一件事，点进去才见控件）
+                panelEntry(.gap, "页面间距", value: "\(prefs.pageGapPercent)%")
+                panelEntry(.filter, "滤镜与画质", value: filtered ? "已开启" : "未开启")
+                panelEntry(.turn, "翻页方式", value: prefs.readingMode.label)
+                panelEntry(.layout, "页面布局与缩放", value: prefs.doublePage ? "双页" : "单页")
+                panelEntry(.bookmark, "书签", value: marked ? "本页已标记" : "")
+                panelEntry(.settings, "亮度与背景", value: prefs.autoBrightness ? "亮度自动" : "手动")
             case .gap:
                 GapPanel(prefs: $prefs, skin: skin)
             case .filter:
@@ -587,6 +572,30 @@ struct ReaderTopChrome: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(skin.panel)
+    }
+
+    /// 根层入口行：标签 + 当前值 + 箭头
+    private func panelEntry(
+        _ p: ReaderPanel, _ label: String, value: String
+    ) -> some View {
+        Button { panel = p } label: {
+            HStack(spacing: 9) {
+                Text(label)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(skin.fg)
+                Spacer(minLength: 0)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(skin.dim)
+                        .lineLimit(1)
+                }
+                GlyphView(glyph: .right, tint: skin.dim, size: 12, strokeWidth: 1.6)
+            }
+            .frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1100,14 +1109,15 @@ struct ReaderBottomChrome: View {
     private var skin: Skin { skinFor(light) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        // v2：悬浮胶囊底栏（页码 + 滑杆 + 前后翻），不再整条贴底横栏
+        VStack(spacing: 4) {
             Text(pageLabel)
-                .font(.system(size: 11))
+                .font(.system(size: 10))
                 .foregroundColor(skin.dim)
-                .padding(.top, 3)
+                .monospacedDigit()
             HStack(spacing: 0) {
                 Button(action: onPrev) {
-                    GlyphView(glyph: .left, tint: skin.dim, size: 16)
+                    GlyphView(glyph: .left, tint: skin.fg, size: 15)
                         .frame(width: 34, height: 30)
                         .contentShape(Rectangle())
                 }
@@ -1123,16 +1133,27 @@ struct ReaderBottomChrome: View {
                 }
 
                 Button(action: onNext) {
-                    GlyphView(glyph: .right, tint: skin.dim, size: 16)
+                    GlyphView(glyph: .right, tint: skin.fg, size: 15)
                         .frame(width: 34, height: 30)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 4)
-            .padding(.bottom, 4)
         }
-        .background(skin.chrome.ignoresSafeArea(edges: .bottom))
+        .padding(.horizontal, 16)
+        .padding(.top, 9)
+        .padding(.bottom, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(.ultraThinMaterial)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(skin.dim.opacity(0.28), lineWidth: 1)
+        )
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
     }
 }
 

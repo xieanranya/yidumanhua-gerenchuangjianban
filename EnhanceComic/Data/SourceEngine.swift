@@ -164,7 +164,7 @@ final class SourceEngine {
         await asyncCall(
             "loginWithCookieString",
             [jsLiteral(key), jsLiteral(url), jsLiteral(cookie)],
-            timeout: 40
+            timeout: 20
         )
     }
 

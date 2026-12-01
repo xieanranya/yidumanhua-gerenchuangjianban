@@ -322,7 +322,10 @@ final class SourceEngine {
         case "cookie":
             return cookie(msg)
         case "load_data":
-            return defaults.object(forKey: kvKey(msg, "d_", "data_key"))
+            let dk = kvKey(msg, "d_", "data_key")
+            if let v = defaults.object(forKey: dk) { return v }
+            // 卸载重装后 UserDefaults 被清 → 从 Keychain 回灌（登录态/Cookie 都在这）
+            return KeychainKV.hydrate(dk, into: defaults)
         case "save_data":
             // 源里 saveData(key, null) 是「删掉这项」的写法（wnacg logout 就这么用），
             // UserDefaults 不能存 null —— 直接 set 会抛 NSException 把 App 干崩
@@ -331,29 +334,40 @@ final class SourceEngine {
             let dv = msg["data"]
             if dv == nil || dv is NSNull {
                 defaults.removeObject(forKey: dk)
+                KeychainKV.delete(dk)
             } else {
                 defaults.set(dv, forKey: dk)
+                KeychainKV.set(dk, dv)
             }
             return nil
         case "delete_data":
-            defaults.removeObject(forKey: kvKey(msg, "d_", "data_key"))
+            let ddk = kvKey(msg, "d_", "data_key")
+            defaults.removeObject(forKey: ddk)
+            KeychainKV.delete(ddk)
             return nil
         case "load_setting":
-            return defaults.object(forKey: kvKey(msg, "s_", "setting_key"))
+            let sk = kvKey(msg, "s_", "setting_key")
+            if let v = defaults.object(forKey: sk) { return v }
+            return KeychainKV.hydrate(sk, into: defaults)
         case "save_setting":
             let sk = kvKey(msg, "s_", "setting_key")
             let sv = msg["value"]
             if sv == nil || sv is NSNull {
                 defaults.removeObject(forKey: sk)
+                KeychainKV.delete(sk)
             } else {
                 defaults.set(sv, forKey: sk)
+                KeychainKV.set(sk, sv)
             }
             return nil
         case "isLogged":
             // 登录态只有一处真相：引擎写的 d_<key>___logged。
             // 原来读 logged_<key>（从来没人写）→ 恒 false，源里的 this.isLogged 永远「没登录」。
             let k = (msg["key"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "default"
-            return defaults.object(forKey: "d_\(k)___logged") != nil
+            let lk = "d_\(k)___logged"
+            if defaults.object(forKey: lk) != nil { return true }
+            // 卸载重装后从 Keychain 回灌（Keychain 不随卸载清除）
+            return KeychainKV.hydrate(lk, into: defaults) != nil
         case "UI":
             return (msg["function"] as? String) == "showDialog" ? 0 : nil
         case "random":
@@ -486,7 +500,19 @@ final class SourceEngine {
     // MARK: - Cookie
 
     private func cookieStore() -> [String: [String: String]] {
-        (defaults.dictionary(forKey: "source_cookies") as? [String: [String: String]]) ?? [:]
+        if let d = defaults.dictionary(forKey: "source_cookies") as? [String: [String: String]] { return d }
+        // 卸载重装后 UserDefaults 被清 → 从 Keychain 回灌引擎 Cookie 表
+        if let kc = KeychainKV.get("source_cookies") as? [String: [String: String]] {
+            defaults.set(kc, forKey: "source_cookies")
+            return kc
+        }
+        return [:]
+    }
+
+    /// Cookie 表统一写入口：UserDefaults + Keychain 镜像（卸载重装不掉 Cookie）
+    private func saveCookieStore(_ store: [String: [String: String]]) {
+        defaults.set(store, forKey: "source_cookies")
+        KeychainKV.set("source_cookies", store)
     }
 
     /// Cookie 表按 host 存，但源给的 domain 常是 `.e-hentai.org` 这种父域，
@@ -532,7 +558,7 @@ final class SourceEngine {
         var jar = store[host] ?? [:]
         jar[name] = value
         store[host] = jar
-        defaults.set(store, forKey: "source_cookies")
+        saveCookieStore(store)
     }
 
     private func cookie(_ msg: [String: Any]) -> Any? {
@@ -563,7 +589,7 @@ final class SourceEngine {
                 }
             }
             store[host] = jar
-            defaults.set(store, forKey: "source_cookies")
+            saveCookieStore(store)
             return nil
         case "delete":
             var store = cookieStore()
@@ -577,7 +603,7 @@ final class SourceEngine {
                     store[key] = jar
                 }
             }
-            defaults.set(store, forKey: "source_cookies")
+            saveCookieStore(store)
             // URLSession 那份也要清，否则「退出登录」之后请求还带着旧 Cookie
             if let all = HTTPCookieStorage.shared.cookies {
                 for c in all {

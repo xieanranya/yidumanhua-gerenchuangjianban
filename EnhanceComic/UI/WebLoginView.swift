@@ -121,7 +121,10 @@ struct WebLoginView: View {
             // 引擎 jar / HTTPCookieStorage 这条链有过静默失败（写进去了读出来是空），
             // 这份字符串副本是永远可靠的兜底——http 请求拼 Cookie 头和源的 tokens()
             // 在 jar 读不到时都会回退到这里。
-            UserDefaults.standard.set(header, forKey: "d_\(key)__webviewCookie")
+            // 注意 key 必须是 d_<key>___webviewCookie（三个下划线）：引擎 kvKey 的拼接
+            // 规则是 "d_" + key + "_" + field，__webviewCookie 自带双下划线 ——
+            // 1.9.102 就是这里少写了一个下划线，兜底永远读不到，怎么测都一样失败。
+            UserDefaults.standard.set(header, forKey: "d_\(key)___webviewCookie")
             let r = await SourceEngine.shared.loginWithCookieString(
                 key: key, url: url, cookie: header
             )

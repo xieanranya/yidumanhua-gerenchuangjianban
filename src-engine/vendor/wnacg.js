@@ -235,6 +235,7 @@ class WnacgComicSource extends ComicSource {
             // null 塞进 UserDefaults 直接抛异常（v1.9.99 及之前 App 退出登录即崩）
             this.deleteData('name')
             this.deleteData('account')
+            this.deleteData('__webviewCookie')
         },
     }
 

@@ -58,14 +58,27 @@ class NhentaiComicSource extends ComicSource {
     NOISE_COOKIES = ['cf_clearance', 'cf_chl_prog', 'cf_chl_seq_0', 'cf_chl_2', '__cf_bm', 'cf_bm',
         'ui', 'ui-v2', 'password_cryptage', 'age', 'tor_session']
 
+    // jar 读不到时回退读「网页登录直存副本」（宿主在登录成功时把整串 Cookie
+    // 存进 d_<key>__webviewCookie，UserDefaults 字符串，永不丢）
+    async webviewCookies() {
+        const raw = this.loadData('__webviewCookie')
+        if (!raw || typeof raw !== 'string') return []
+        return raw.split(';').map(pair => {
+            const i = pair.indexOf('=')
+            return i > 0 ? { name: pair.slice(0, i).trim(), value: pair.slice(i + 1).trim() } : null
+        }).filter(c => c && c.name && c.value)
+    }
+
     async sessionCookies() {
-        const cookies = await Network.getCookies(this.baseUrl)
+        let cookies = await Network.getCookies(this.baseUrl)
+        if (!cookies || !cookies.length) cookies = await this.webviewCookies()
         const noise = new Set(this.NOISE_COOKIES)
         return (cookies || []).filter(c => c.name && c.value && !noise.has(c.name))
     }
 
     async tokens() {
-        const cookies = await Network.getCookies(this.baseUrl)
+        let cookies = await Network.getCookies(this.baseUrl)
+        if (!cookies || !cookies.length) cookies = await this.webviewCookies()
         const get = name => (cookies || []).find(c => c.name === name)?.value || ''
         return {
             access_token: get('access_token'),
@@ -397,6 +410,7 @@ class NhentaiComicSource extends ComicSource {
                 const names = (cookies || []).filter(c => !noise.has(c.name)).map(c => c.name)
                 if (names.length) Network.deleteCookies(this.baseUrl, names)
             })
+            this.deleteData('__webviewCookie')
         },
     }
 

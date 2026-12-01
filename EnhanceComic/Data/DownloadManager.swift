@@ -144,18 +144,22 @@ final class DownloadManager: ObservableObject {
     // MARK: - 对外操作
 
     /// 入队一本（已存在则：暂停/失败 → 继续，其余不动）。
-    func start(sourceKey: String, sourceName: String, comicId: String, title: String, cover: String, chapters: [(id: String, title: String)]) {
+    /// `indices` 为各章节在**完整章节列表**里的下标（nil = 全本 0..n-1）：
+    /// 目录名用它编号（如挑第 120 话 → "0121 - 标题"），之后追加章节不会错位重名。
+    func start(sourceKey: String, sourceName: String, comicId: String, title: String, cover: String, chapters: [(id: String, title: String)], indices: [Int]? = nil) {
         guard dir != nil, !chapters.isEmpty else { return }
         let key = Self.folderKey(sourceKey: sourceKey, comicId: comicId)
         if let i = tasks.firstIndex(where: { $0.id == key }) {
             if tasks[i].status == 2 || tasks[i].status == 4 { toggle(key) }
             return
         }
+        let idxs = indices ?? Array(chapters.indices)
         var chs: [DownloadChapter] = []
         for (i, c) in chapters.enumerated() {
+            let orig = i < idxs.count ? idxs[i] : i
             chs.append(DownloadChapter(
-                id: c.id, title: c.title, index: i,
-                dir: Self.chapterDirName(index: i, title: c.title)
+                id: c.id, title: c.title, index: orig,
+                dir: Self.chapterDirName(index: orig, title: c.title)
             ))
         }
         let task = DownloadTask(
@@ -165,6 +169,38 @@ final class DownloadManager: ObservableObject {
         )
         tasks.append(task)
         try? FileManager.default.createDirectory(at: bookDir(task), withIntermediateDirectories: true)
+        save()
+        pump()
+    }
+
+    /// 向任务追加章节（按章节 id 去重，保持原列表序号）。任务不存在时等同只下所选。
+    /// 已暂停的任务保持暂停；在跑的任务重启 runner 立即接续新章节（已完成章节自动跳过）。
+    func appendChapters(sourceKey: String, sourceName: String, comicId: String, title: String, cover: String, chapters: [(id: String, title: String)], indices: [Int]) {
+        guard dir != nil, !indices.isEmpty else { return }
+        let key = Self.folderKey(sourceKey: sourceKey, comicId: comicId)
+        guard let ti = tasks.firstIndex(where: { $0.id == key }) else {
+            let picked = indices.filter { $0 >= 0 && $0 < chapters.count }
+                .map { (id: chapters[$0].id, title: chapters[$0].title) }
+            start(sourceKey: sourceKey, sourceName: sourceName, comicId: comicId,
+                  title: title, cover: cover, chapters: picked, indices: indices)
+            return
+        }
+        let existing = Set(tasks[ti].chapters.map { $0.id })
+        var added = 0
+        for gi in indices where gi < chapters.count && !existing.contains(chapters[gi].id) {
+            tasks[ti].chapters.append(DownloadChapter(
+                id: chapters[gi].id, title: chapters[gi].title, index: gi,
+                dir: Self.chapterDirName(index: gi, title: chapters[gi].title)
+            ))
+            added += 1
+        }
+        guard added > 0 else { return }
+        tasks[ti].chapters.sort { $0.index < $1.index }
+        if tasks[ti].status == 1 || tasks[ti].status == 3 || tasks[ti].status == 4 {
+            // 在跑的重启（跳过已完成）；完成/部分失败 → 重新排队接着下
+            if tasks[ti].status == 1 { runners[key]?.cancel(); runners[key] = nil }
+            tasks[ti].status = 0
+        }
         save()
         pump()
     }

@@ -153,6 +153,9 @@ struct ReaderView: View {
         .statusBarHidden(!showChrome)
         .onAppear(perform: appeared)
         .onDisappear(perform: leave)
+        .onChange(of: store.prefs.volumeTurn) { on in
+            if on { applyVolumeTurn() } else { VolumeKeyTurn.shared.stop() }
+        }
         .onChange(of: store.prefs.splitWidePages) { _ in rebuildRefs() }
         .onChange(of: store.prefs.autoCropWhiteBorders) { _ in
             rescanCrop(store.prefs.autoCropWhiteBorders)
@@ -879,6 +882,16 @@ struct ReaderView: View {
         applyIdleTimer()
         applyBrightness()
         scheduleChromeHide()
+        applyVolumeTurn()
+    }
+
+    /// 音量键翻页：开关开着才挂监听；回调转成翻页动作
+    private func applyVolumeTurn() {
+        guard store.prefs.volumeTurn else { return }
+        VolumeKeyTurn.shared.onTurn = { forward in
+            turn(forward: forward)
+        }
+        VolumeKeyTurn.shared.start()
     }
 
     private func open() {
@@ -1030,6 +1043,7 @@ struct ReaderView: View {
     private func leave() {
         progressTask?.cancel()
         chromeTask?.cancel()
+        VolumeKeyTurn.shared.stop()
         persistProgress()
         persistBookmarks()
         UIScreen.main.brightness = systemBrightness

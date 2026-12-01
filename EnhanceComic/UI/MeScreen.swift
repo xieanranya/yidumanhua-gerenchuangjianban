@@ -17,32 +17,25 @@ struct MeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTopBar(title: "我的", trailing: AnyView(
-                    Text("\(hub.rows.filter { $0.logged }.count)/\(hub.rows.count) 源已登录")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(c.fg3)
-                ))
-
-                // 头像卡
-                HStack(spacing: 13) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(red: 1.0, green: 0.43, blue: 0.61), Color(red: 0.88, green: 0.20, blue: 0.43)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        Text("画")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                    .frame(width: 52, height: 52)
-                    VStack(alignment: .leading, spacing: 3) {
+                // ── v2 品牌卡：渐变粉底（替代品牌头 + 头像卡）──
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [c.accent, c.accent.opacity(0.72)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ))
+                    Circle().fill(Color.white.opacity(0.15)).frame(width: 96).offset(x: 30, y: -32)
+                    VStack(alignment: .leading, spacing: 5) {
                         Text("画质漫画")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(c.fg)
-                        Text("本地 \(store.books.count) 本 · \(sourceSummary(hub.rows))")
-                            .font(.system(size: 11))
-                            .foregroundColor(c.fg3)
+                            .font(.system(size: 18, weight: .heavy))
+                            .foregroundColor(.white)
+                        Text("\(hub.rows.filter { $0.logged }.count)/\(hub.rows.count) 源已登录 · 本地 \(store.books.count) 本")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.88))
+                            .lineLimit(1)
                     }
-                    Spacer(minLength: 0)
-                    Text("›").font(.system(size: 16)).foregroundColor(c.fg3)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)

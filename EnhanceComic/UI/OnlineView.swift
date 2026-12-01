@@ -242,6 +242,8 @@ struct DetailView: View {
     @State private var commentsError: String?
     @State private var commentPage = 1
     @State private var commentMaxPage = 1
+    // 选章节下载
+    @State private var showChapterPicker = false
 
     private let chapterColumns = [
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 7),
@@ -465,51 +467,94 @@ struct DetailView: View {
         }
     }
 
-    /// 下载全本：状态化按钮（排队/下载中/暂停/完成/部分失败），已存在任务时点击 = 暂停⇄继续
+    /// 下载：状态化主按钮（点击 = 下载全本 / 暂停⇄继续）+ 右侧「选章节」按钮（部分下载 / 追加章节）
     @ViewBuilder
     private var downloadButton: some View {
         if !chapters.isEmpty {
             let key = DownloadManager.folderKey(sourceKey: entry.sourceKey, comicId: entry.comicId)
             let task = dm.tasks.first { $0.id == key }
-            Button {
-                if let t = task {
-                    if t.status != 3 { dm.toggle(t.id) }
-                } else {
-                    dm.start(
-                        sourceKey: entry.sourceKey, sourceName: entry.sourceName,
-                        comicId: entry.comicId, title: title, cover: cover,
-                        chapters: chapters.map { ($0.id, $0.title) }
+            HStack(spacing: 10) {
+                Button {
+                    if let t = task {
+                        if t.status != 3 { dm.toggle(t.id) }
+                    } else {
+                        dm.start(
+                            sourceKey: entry.sourceKey, sourceName: entry.sourceName,
+                            comicId: entry.comicId, title: title, cover: cover,
+                            chapters: chapters.map { ($0.id, $0.title) }
+                        )
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        GlyphView(glyph: .down, tint: task == nil ? c.accent : c.fg2, size: 13, strokeWidth: 2.2)
+                        Text(downloadLabel(task))
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
+                        if let t = task, (t.status == 0 || t.status == 1), t.totalPages > 0 {
+                            Spacer(minLength: 0)
+                            Text("\(t.donePages)/\(t.totalPages) 页")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(c.fg3)
+                        }
+                    }
+                    .foregroundColor(task == nil ? c.accent : c.fg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(task == nil ? c.accent.opacity(0.10) : c.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(task == nil ? c.accent.opacity(0.55) : c.border, lineWidth: 1)
                     )
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    GlyphView(glyph: .down, tint: task == nil ? c.accent : c.fg2, size: 13, strokeWidth: 2.2)
-                    Text(downloadLabel(task))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .lineLimit(1)
-                    if let t = task, (t.status == 0 || t.status == 1), t.totalPages > 0 {
-                        Spacer(minLength: 0)
-                        Text("\(t.donePages)/\(t.totalPages) 页")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(c.fg3)
+                .buttonStyle(.plain)
+
+                // 选章节：弹多选列表，确认后只下所选（任务已存在时 = 追加章节）
+                Button {
+                    showChapterPicker = true
+                } label: {
+                    VStack(spacing: 3) {
+                        GlyphView(glyph: .list, tint: c.fg2, size: 15, strokeWidth: 2.0)
+                        Text("选章节")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(c.fg2)
                     }
+                    .frame(width: 74)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(c.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(c.border, lineWidth: 1)
+                    )
                 }
-                .foregroundColor(task == nil ? c.accent : c.fg)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(task == nil ? c.accent.opacity(0.10) : c.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(task == nil ? c.accent.opacity(0.55) : c.border, lineWidth: 1)
-                )
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             .padding(.horizontal, 18)
             .padding(.top, 10)
+            .sheet(isPresented: $showChapterPicker) {
+                ChapterPickerSheet(
+                    chapters: chapters.map { (id: $0.id, title: $0.title) },
+                    owned: Set(task?.chapters.map { $0.id } ?? [])
+                ) { idxs in
+                    enqueueSelected(idxs)
+                }
+            }
         }
+    }
+
+    /// 选章节确认：任务已存在 → 追加；否则按所选章节新建任务（目录序号按完整列表算）
+    private func enqueueSelected(_ indices: [Int]) {
+        dm.appendChapters(
+            sourceKey: entry.sourceKey, sourceName: entry.sourceName,
+            comicId: entry.comicId, title: title, cover: cover,
+            chapters: chapters.map { ($0.id, $0.title) }, indices: indices
+        )
+        showChapterPicker = false
     }
 
     private func downloadLabel(_ task: DownloadManager.DownloadTask?) -> String {
@@ -2067,5 +2112,111 @@ struct AutoScrollProbe: UIViewRepresentable {
             }
             cur = node.superview
         }
+    }
+}
+
+// MARK: - 选章节下载（详情页「选章节」按钮弹出的多选列表）
+
+struct ChapterPickerSheet: View {
+    let chapters: [(id: String, title: String)]   // 完整章节列表（顺序即详情页展示顺序）
+    let owned: Set<String>                        // 已在下载任务里的章节 id（灰掉不可选）
+    let onConfirm: ([Int]) -> Void                // 回传完整列表里的下标
+
+    @Environment(\.appColors) private var c
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Set<Int> = []
+
+    private var pickable: [Int] {
+        chapters.indices.filter { !owned.contains(chapters[$0].id) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SubHeader(
+                title: "选择章节",
+                subtitle: "已选 \(selected.count) / \(pickable.count) 章",
+                onBack: { dismiss() }
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+
+            // 工具行：全选 / 清除 + 已有章节提示
+            HStack(spacing: 10) {
+                MiniButton(text: "全选", enabled: !pickable.isEmpty) {
+                    selected = Set(pickable)
+                }
+                MiniButton(text: "清除", enabled: !selected.isEmpty) {
+                    selected.removeAll()
+                }
+                Spacer(minLength: 0)
+                if !owned.isEmpty {
+                    Text("灰色的已在下载任务里")
+                        .font(.system(size: 10))
+                        .foregroundColor(c.fg3)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(chapters.indices, id: \.self) { idx in
+                        let isOwned = owned.contains(chapters[idx].id)
+                        Button {
+                            guard !isOwned else { return }
+                            if selected.contains(idx) {
+                                selected.remove(idx)
+                            } else {
+                                selected.insert(idx)
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text(chapters[idx].title)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(isOwned ? c.fg3 : (selected.contains(idx) ? c.accent : c.fg))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                if isOwned {
+                                    Text("已有")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(c.fg3)
+                                } else if selected.contains(idx) {
+                                    GlyphView(glyph: .check, tint: c.accent, size: 14, strokeWidth: 2.2)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 11)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                                .padding(.horizontal, 18)
+                        }
+                    }
+                }
+            }
+
+            // 底部确认按钮
+            Button {
+                onConfirm(selected.sorted())
+            } label: {
+                Text(selected.isEmpty ? "先勾选要下载的章节" : "下载所选 \(selected.count) 章")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(selected.isEmpty ? c.fg3 : c.accentInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(selected.isEmpty ? c.card : c.accent)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(selected.isEmpty)
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+        }
+        .background(c.bg)
     }
 }

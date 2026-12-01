@@ -71,6 +71,15 @@ struct WebLoginView: View {
             message = "网页还没加载好，稍等一下再点"
             return
         }
+        // 兜底：Cookie 读取卡住时必须给个说法，不能永远「校验中…」
+        // （引擎校验另有自己的超时，拿到 Cookie 后这个兜底就取消）
+        let timeout = DispatchWorkItem {
+            if busy {
+                busy = false
+                message = "校验卡住了（18 秒没读到 Cookie）。请完全退出 App 重新打开再试一次；反复出现请把这一幕截图发给开发者。"
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 18, execute: timeout)
         // 把 www / 裸域 / 父域 的 Cookie 都读出来合并：登录页在 www.x.com，
         // 源请求的可能是 x.com，只读一个 host 会漏掉站点写在父域上的 Cookie。
         let host = URL(string: url)?.host ?? ""
@@ -94,14 +103,15 @@ struct WebLoginView: View {
                 parts.append("\(ck.name)=\(ck.value)")
             }
             let header = parts.joined(separator: "; ")
-            guard !header.isEmpty else {
-                DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                timeout.cancel()
+                guard !header.isEmpty else {
                     busy = false
                     message = "没读到 Cookie：请确认网页里已经登录成功"
+                    return
                 }
-                return
+                send(header)
             }
-            DispatchQueue.main.async { send(header) }
         }
     }
 

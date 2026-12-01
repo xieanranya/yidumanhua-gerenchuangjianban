@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 首页（v8）：品牌头 + 杂志海报 + 今日热门 + 发现入口。
-/// 排行榜已升为独立 Tab（RankView）；发现降级为这里的入口（分类浏览走二级页）。
+/// 首页（v9 · 对齐设计原型）：大标题 + 搜索胶囊 + 继续阅读卡 + 热门推荐网格。
+/// 搜索进发现页（聚合搜索）；分类浏览在发现 Tab；杂志海报与发现入口卡已按原型移除。
 struct HomeScreen: View {
 
     @EnvironmentObject private var store: LibraryStore
@@ -24,70 +24,100 @@ struct HomeScreen: View {
         GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 9),
     ]
 
-    private var subline: String {
-        let n = hub.enabledRows.count
-        return n > 0 ? "\(n) 个源在用 · 已连上 \(hotBusy ? 0 : hotFrom) 个" : "正在准备源…"
-    }
-
-    /// 海报内容：优先最近阅读记录，其次今日热门第一本
-    private var poster: (title: String, cover: String, pill: String, progress: String, button: String,
-                         target: Work?) {
-        if let rec = ui.history.first {
-            return (
-                title: rec.title.isEmpty ? "未命名" : rec.title,
-                cover: rec.cover,
-                pill: rec.epTitle.isEmpty ? "继续阅读" : "继续阅读 · \(rec.epTitle)",
-                progress: "来源 \(rec.sourceName) · 已读 \(rec.epIndex + 1) 话",
-                button: "继续阅读",
-                target: rec.asWork
-            )
-        }
-        if let first = hot.first {
-            return (
-                title: first.title,
-                cover: first.cover,
-                pill: "今日热门 · No.1",
-                progress: first.sourceCount > 1 ? "来源 \(first.sourceNames)" : "来源 \(first.primary.sourceName)",
-                button: "开始阅读",
-                target: first
-            )
-        }
-        return (
-            title: "画质漫画",
-            cover: "",
-            pill: "今日热门",
-            progress: "内容加载中…",
-            button: "开始阅读",
-            target: nil
-        )
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTopBar(
-                    title: "画质漫画",
-                    trailing: AnyView(GlassCircleButton(glyph: .search) { showDiscover = true })
-                )
+                // ── 页头：大标题 + 副标题（设计原型同款）──
+                Text("首页")
+                    .font(.system(size: 22, weight: .heavy))
+                    .foregroundColor(c.fg)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                Text(hub.enabledRows.isEmpty ? "正在准备源…" : "今天也想接着看")
+                    .font(.system(size: 11))
+                    .foregroundColor(c.fg3)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 2)
+                    .padding(.bottom, 12)
 
-                // ── 杂志封面海报：最近在读（有记录）或今日热门第一本 ──
-                MagazinePoster(
-                    title: poster.title,
-                    cover: poster.cover,
-                    pill: poster.pill,
-                    progressLine: poster.progress,
-                    buttonLabel: poster.button,
-                    onButton: { if let t = poster.target { posterDetail = t } },
-                    onCover: { if let t = poster.target { posterDetail = t } }
-                )
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 6)
+                // ── 搜索胶囊：点开发现页（聚合搜索在那里）──
+                Button {
+                    showDiscover = true
+                } label: {
+                    HStack(spacing: 8) {
+                        GlyphView(glyph: .search, tint: c.fg3, size: 14, strokeWidth: 1.9)
+                        Text("搜作品 / 作者 / 标签")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(c.fg3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.chip)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(c.border, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 18)
 
-                // ── 今日热门：3 列网格直接铺开（v5 极简，无大卡无横排）──
+                // ── 继续阅读卡：最近一条记录（封面 + 读到哪 + 粉色「继续」）──
+                if let rec = ui.history.first {
+                    SectionHeader(title: "继续阅读", inset: false)
+                        .padding(.horizontal, 18)
+                    Button {
+                        posterDetail = rec.asWork
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                coverGradient(seed: rec.comicId.hashValue, dark: c.dark)
+                                if !rec.cover.isEmpty {
+                                    RemoteImage(url: rec.cover, contentMode: .fill, maxPixel: 200)
+                                }
+                            }
+                            .frame(width: 44, height: 58)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(rec.title.isEmpty ? "未命名" : rec.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(c.fg)
+                                    .lineLimit(1)
+                                Text("\(rec.sourceName) · 读到 \(rec.epTitle)")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(c.fg3)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Text("继续")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(c.accent)
+                        }
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.card)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(c.border, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 18)
+                }
+
+                // ── 热门推荐：3 列网格直接铺开（按源顺序取 3 源 · 30 分钟缓存）──
                 SectionHeader(
-                    title: "今日热门",
-                    more: hotBusy ? nil : (hotFrom > 0 ? "\(hotFrom) 个源" : nil),
+                    title: "热门推荐",
+                    more: hotBusy ? nil : (hotFrom > 0 ? "已连上 \(hotFrom) 个源" : nil),
                     inset: false
                 )
                 .padding(.horizontal, 18)
@@ -119,45 +149,8 @@ struct HomeScreen: View {
                         }
                     }
                     .padding(.horizontal, 18)
+                    .padding(.bottom, 26)
                 }
-
-                // ── 发现入口（分类浏览降级到这里，点开是二级页）──
-                SectionHeader(title: "发现", inset: false)
-                    .padding(.horizontal, 18)
-
-                NavigationLink {
-                    DiscoverScreen()
-                } label: {
-                    HStack(spacing: 12) {
-                        GlyphView(glyph: .discover, tint: c.fg2, size: 17, strokeWidth: 1.6)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(c.chip)
-                            )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("分类浏览 · 各源分区")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundColor(c.fg)
-                            Text("按源逛分类、标签与最新更新")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(c.fg3)
-                        }
-                        Spacer(minLength: 0)
-                        GlyphView(glyph: .right, tint: c.fg3, size: 13, strokeWidth: 1.6)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(c.card2)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(c.border, lineWidth: 0.5)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 18)
-                .padding(.bottom, 26)
             }
             // 入场：整页轻微上移淡入（低帧率设备也流畅）
             .opacity(appeared ? 1 : 0)

@@ -231,8 +231,10 @@ class WnacgComicSource extends ComicSource {
         logout: () => {
             Network.deleteCookies(this.baseUrl)
             this._favoriteIds?.clear()
-            this.saveData('name', null)
-            this.saveData('account', null)
+            // 「删掉这项」要用 deleteData：saveData(key, null) 在 iOS 宿主会把
+            // null 塞进 UserDefaults 直接抛异常（v1.9.99 及之前 App 退出登录即崩）
+            this.deleteData('name')
+            this.deleteData('account')
         },
     }
 

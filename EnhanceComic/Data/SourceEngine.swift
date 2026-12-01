@@ -324,7 +324,16 @@ final class SourceEngine {
         case "load_data":
             return defaults.object(forKey: kvKey(msg, "d_", "data_key"))
         case "save_data":
-            defaults.set(msg["data"], forKey: kvKey(msg, "d_", "data_key"))
+            // 源里 saveData(key, null) 是「删掉这项」的写法（wnacg logout 就这么用），
+            // UserDefaults 不能存 null —— 直接 set 会抛 NSException 把 App 干崩
+            // （「App 已被终止」就是它）。null 一律转成删除。
+            let dk = kvKey(msg, "d_", "data_key")
+            let dv = msg["data"]
+            if dv == nil || dv is NSNull {
+                defaults.removeObject(forKey: dk)
+            } else {
+                defaults.set(dv, forKey: dk)
+            }
             return nil
         case "delete_data":
             defaults.removeObject(forKey: kvKey(msg, "d_", "data_key"))
@@ -332,7 +341,13 @@ final class SourceEngine {
         case "load_setting":
             return defaults.object(forKey: kvKey(msg, "s_", "setting_key"))
         case "save_setting":
-            defaults.set(msg["value"], forKey: kvKey(msg, "s_", "setting_key"))
+            let sk = kvKey(msg, "s_", "setting_key")
+            let sv = msg["value"]
+            if sv == nil || sv is NSNull {
+                defaults.removeObject(forKey: sk)
+            } else {
+                defaults.set(sv, forKey: sk)
+            }
             return nil
         case "isLogged":
             // 登录态只有一处真相：引擎写的 d_<key>___logged。
@@ -486,9 +501,15 @@ final class SourceEngine {
         // 站点用 Set-Cookie 下发的（拷贝登录页的 csrftoken 这种）不在我们的表里，
         // 由 URLSession 存在 HTTPCookieStorage。getCookies 必须能看见它们，
         // 否则源拿不到 csrftoken，登录 POST 会被站点拒。
-        if let url = URL(string: "https://\(host)/"),
-           let shared = HTTPCookieStorage.shared.cookies(for: url) {
-            for c in shared where out[c.name] == nil { out[c.name] = c.value }
+        // 注意不能用 cookies(for: url)：它按 domain+path+secure 精确匹配，
+        // 网页登录写进来的会话 Cookie（带 path / SameSite 属性）经常被漏掉 ——
+        // nhentai 登录「写进去读出来是空」就是它。改成全量取回再按 host 后缀过滤。
+        if let shared = HTTPCookieStorage.shared.cookies {
+            for c in shared {
+                var d = c.domain.lowercased()
+                while d.hasPrefix(".") { d.removeFirst() }
+                if hostMatch(host, d) && out[c.name] == nil { out[c.name] = c.value }
+            }
         }
         return out
     }

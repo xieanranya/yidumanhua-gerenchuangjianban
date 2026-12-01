@@ -631,8 +631,12 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // v2：粉色竖条accent，全 App 分区标题统一带（对齐设计原型）
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(c.accent)
+                .frame(width: 3, height: 14)
             Text(title)
-                .font(.system(size: 16.5, weight: .bold))
+                .font(.system(size: 15, weight: .heavy))
                 .foregroundColor(c.fg)
                 .tracking(-0.2)
                 .lineLimit(1)

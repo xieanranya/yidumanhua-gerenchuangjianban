@@ -302,9 +302,20 @@ struct SourceManagerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTopBar(title: "源管理")
+                // ── v2：大标题 + 状态副标题（浮动返回圆钮保留）──
+                Text("源管理")
+                    .font(.system(size: 22, weight: .heavy))
+                    .foregroundColor(c.fg)
+                    .padding(.horizontal, 18)
+                    .padding(.top, safeTop() + 46)
+                Text("\(hub.rows.count) 个源 · 已登录 \(loggedCount) 个")
+                    .font(.system(size: 11))
+                    .foregroundColor(c.fg3)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 2)
+                    .padding(.bottom, 14)
 
-                VStack(spacing: 9) {
+                VStack(spacing: 0) {
                     ForEach(Array(hub.rows.enumerated()), id: \.element.id) { idx, row in
                         sourceCard(row, idx)
                         if row.enabled && hasPanel(row) {
@@ -410,18 +421,18 @@ struct SourceManagerView: View {
         !SourceHub.lineGroups(for: row.key).isEmpty || (row.canCheckin && row.logged)
     }
 
-    // ────────────────────────── 源行卡 ──────────────────────────
+    // ────────────────────────── 源行卡（v2：发丝线行式，去掉卡片堆） ──────────────────────────
 
     private func sourceCard(_ row: SourceRow, _ idx: Int) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 11) {
             NavigationLink {
                 BrowseView(sourceKey: row.key, sourceName: row.name)
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 11) {
                     Text(String(row.name.prefix(1)))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(row.enabled ? .white : .white.opacity(0.55))
-                        .frame(width: 40, height: 40)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 38, height: 38)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(
@@ -431,9 +442,11 @@ struct SourceManagerView: View {
                                     )
                                 )
                         )
+                        .opacity(row.enabled ? 1 : 0.4)
+
                     VStack(alignment: .leading, spacing: 2.5) {
                         Text(row.name)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(row.enabled ? c.fg : c.fg3)
                         HStack(spacing: 5) {
                             if row.logged {
@@ -453,51 +466,47 @@ struct SourceManagerView: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .trailing, spacing: 4) {
-                Toggle("", isOn: Binding(
-                    get: { row.enabled },
-                    set: { hub.setEnabled(row.key, $0) }
-                ))
-                .labelsHidden()
-                .tint(c.accent)
-                .scaleEffect(0.82)
-                .frame(width: 43, height: 26)
+            if row.canLogin {
+                Button {
+                    account = row
+                } label: {
+                    Text(row.logged ? "账号" : "登录")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(row.logged ? c.ok : c.accent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().stroke((row.logged ? c.ok : c.accent).opacity(0.55), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
 
-                HStack(spacing: 4) {
-                    if row.canLogin {
-                        Button {
-                            account = row
-                        } label: {
-                            Text(row.logged ? "账号" : "登录")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(row.logged ? c.ok : c.accent)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background((row.logged ? c.ok : c.accent).opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    moveButton("chevron.up", enabled: idx > 0) {
-                        hub.move(row.key, by: -1)
-                    }
-                    moveButton("chevron.down", enabled: idx < hub.rows.count - 1) {
-                        hub.move(row.key, by: 1)
-                    }
+            VStack(spacing: 1) {
+                moveButton("chevron.up", enabled: idx > 0) {
+                    hub.move(row.key, by: -1)
+                }
+                moveButton("chevron.down", enabled: idx < hub.rows.count - 1) {
+                    hub.move(row.key, by: 1)
                 }
             }
+
+            Toggle("", isOn: Binding(
+                get: { row.enabled },
+                set: { hub.setEnabled(row.key, $0) }
+            ))
+            .labelsHidden()
+            .tint(c.accent)
+            .scaleEffect(0.82)
+            .frame(width: 43, height: 26)
         }
-        .padding(.horizontal, 13)
+        .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(c.card.opacity(0.55))
-        )
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(c.border.opacity(0.8), lineWidth: 0.8)
-        )
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                .padding(.leading, 18)
+        }
     }
 
     // ────────────────────────── 源专属面板（线路 + 签到） ──────────────────────────

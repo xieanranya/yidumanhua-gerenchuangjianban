@@ -587,16 +587,18 @@ struct DetailView: View {
                 } else {
                     ForEach(comments) { cm in
                         HStack(alignment: .top, spacing: 10) {
-                            if cm.avatar.isEmpty {
-                                ZStack {
-                                    Circle().fill(c.chip)
-                                    Text(String(cm.userName.prefix(1).uppercased()))
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(c.fg2)
+                            Group {
+                                if cm.avatar.isEmpty {
+                                    ZStack {
+                                        Circle().fill(c.chip)
+                                        Text(String(cm.userName.prefix(1).uppercased()))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(c.fg2)
+                                    }
+                                } else {
+                                    RemoteImage(url: cm.avatar, contentMode: .fill, maxPixel: 120)
+                                        .clipShape(Circle())
                                 }
-                            } else {
-                                RemoteImage(url: cm.avatar, contentMode: .fill, maxPixel: 120)
-                                    .clipShape(Circle())
                             }
                             .frame(width: 32, height: 32)
                             VStack(alignment: .leading, spacing: 3) {

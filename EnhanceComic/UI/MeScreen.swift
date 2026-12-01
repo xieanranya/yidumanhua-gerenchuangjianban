@@ -876,78 +876,146 @@ struct ReaderPrefsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appColors) private var c
 
+    // ── v2 两层入口式：第一层只有入口行，点进去是独立小界面（与在线阅读器同一套模式）──
     var body: some View {
         VStack(spacing: 0) {
             SubHeader(title: "阅读设置", subtitle: "跟阅读器里的面板是同一份设置", onBack: { dismiss() }, trailing: nil)
             HLine()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHeader(title: "翻页方式", inset: false)
-                        .padding(.horizontal, 18)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) {
-                            ForEach(ReadingMode.allCases) { mode in
-                                Chip(text: mode.label, selected: store.prefs.readingMode == mode) {
-                                    var p = store.prefs
-                                    p.readingMode = mode
-                                    store.prefs = p
+                    NavigationLink {
+                        prefsSub("翻页方式") {
+                            SectionHeader(title: "翻页方式", inset: false)
+                                .padding(.horizontal, 18)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 7) {
+                                    ForEach(ReadingMode.allCases) { mode in
+                                        Chip(text: mode.label, selected: store.prefs.readingMode == mode) {
+                                            var p = store.prefs
+                                            p.readingMode = mode
+                                            store.prefs = p
+                                        }
+                                    }
                                 }
+                                .padding(.horizontal, 18)
+                            }
+                            Text("选完立即生效，回到阅读器就能看到。")
+                                .font(.system(size: 10))
+                                .foregroundColor(c.fg3)
+                                .padding(.horizontal, 18)
+                                .padding(.top, 10)
+                        }
+                    } label: {
+                        entryRow("翻页方式", value: store.prefs.readingMode.label)
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        prefsSub("显示与方向") {
+                            SectionHeader(title: "显示与方向", inset: false)
+                                .padding(.horizontal, 18)
+                            toggleRow("从右往左翻（日漫）", on: store.prefs.rightToLeft) { v in
+                                var p = store.prefs; p.rightToLeft = v; store.prefs = p
+                            }
+                            toggleRow("宽页自动对半分", on: store.prefs.splitWidePages) { v in
+                                var p = store.prefs; p.splitWidePages = v; store.prefs = p
+                            }
+                            toggleRow("自动裁白边", on: store.prefs.autoCropWhiteBorders) { v in
+                                var p = store.prefs; p.autoCropWhiteBorders = v; store.prefs = p
+                            }
+                            toggleRow("白色工具栏", on: store.prefs.chromeLight) { v in
+                                var p = store.prefs; p.chromeLight = v; store.prefs = p
                             }
                         }
-                        .padding(.horizontal, 18)
+                    } label: {
+                        entryRow("显示与方向", value: store.prefs.rightToLeft ? "日漫向" : "普通向")
                     }
-                    .padding(.bottom, 6)
+                    .buttonStyle(.plain)
 
-                    SectionHeader(title: "显示", inset: false)
-                        .padding(.horizontal, 18)
-                    toggleRow("自动裁白边", on: store.prefs.autoCropWhiteBorders) { v in
-                        var p = store.prefs; p.autoCropWhiteBorders = v; store.prefs = p
+                    NavigationLink {
+                        prefsSub("蓝光过滤") {
+                            SectionHeader(title: "蓝光过滤", inset: false)
+                                .padding(.horizontal, 18)
+                            HStack(spacing: 10) {
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(store.prefs.blueLight) },
+                                        set: { v in
+                                            var p = store.prefs
+                                            p.blueLight = Int(v.rounded())
+                                            store.prefs = p
+                                        }
+                                    ),
+                                    in: 0...100
+                                )
+                                .tint(c.accent)
+                                Text("\(store.prefs.blueLight)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(c.fg3)
+                                    .frame(width: 28)
+                            }
+                            .padding(.horizontal, 18)
+                            Text("0 = 关闭。夜晚看久了眼睛累就往上调。")
+                                .font(.system(size: 10))
+                                .foregroundColor(c.fg3)
+                                .padding(.horizontal, 18)
+                                .padding(.top, 6)
+                        }
+                    } label: {
+                        entryRow("蓝光过滤", value: store.prefs.blueLight > 0 ? "强度 \(store.prefs.blueLight)" : "未开启")
                     }
-                    toggleRow("从右往左翻（日漫）", on: store.prefs.rightToLeft) { v in
-                        var p = store.prefs; p.rightToLeft = v; store.prefs = p
-                    }
-                    toggleRow("宽页自动对半分", on: store.prefs.splitWidePages) { v in
-                        var p = store.prefs; p.splitWidePages = v; store.prefs = p
-                    }
-                    toggleRow("白色工具栏", on: store.prefs.chromeLight) { v in
-                        var p = store.prefs; p.chromeLight = v; store.prefs = p
-                    }
+                    .buttonStyle(.plain)
+
+                    // 音量键翻页：单项，不进子页
                     toggleRow("音量键翻页（本地漫画）", on: store.prefs.volumeTurn) { v in
                         var p = store.prefs; p.volumeTurn = v; store.prefs = p
                     }
-
-                    SectionHeader(title: "蓝光过滤", inset: false)
-                        .padding(.horizontal, 18)
-                    HStack(spacing: 10) {
-                        Slider(
-                            value: Binding(
-                                get: { Double(store.prefs.blueLight) },
-                                set: { v in
-                                    var p = store.prefs
-                                    p.blueLight = Int(v.rounded())
-                                    store.prefs = p
-                                }
-                            ),
-                            in: 0...100
-                        )
-                        .tint(c.accent)
-                        Text("\(store.prefs.blueLight)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(c.fg3)
-                            .frame(width: 28)
-                    }
-                    .padding(.horizontal, 18)
-                    Text("0 = 关闭。夜晚看久了眼睛累就往上调。")
-                        .font(.system(size: 10))
-                        .foregroundColor(c.fg3)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 2)
-                        .padding(.bottom, 24)
                 }
                 .padding(.top, 4)
+                .padding(.bottom, 24)
             }
         }
         .background(c.bg.ignoresSafeArea())
+    }
+
+    /// 第二层子页骨架：标题 + 内容 + 统一说明
+    private func prefsSub(
+        _ title: String, @ViewBuilder content: () -> some View
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SubHeader(title: title, subtitle: nil, onBack: { dismiss() }, trailing: nil)
+            HLine()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.top, 4)
+                .padding(.bottom, 24)
+            }
+        }
+        .background(c.bg.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// 第一层入口行：标签 + 当前值 + 箭头
+    private func entryRow(_ title: String, value: String) -> some View {
+        HStack(spacing: 9) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(c.fg)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.system(size: 10.5))
+                .foregroundColor(c.fg3)
+                .lineLimit(1)
+            GlyphView(glyph: .right, tint: c.fg3, size: 12, strokeWidth: 1.6)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                .padding(.leading, 18)
+        }
     }
 
     private func toggleRow(_ title: String, on: Bool, onChange: @escaping (Bool) -> Void) -> some View {

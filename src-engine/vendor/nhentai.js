@@ -2,10 +2,7 @@
 
 // nhentai（nhentai.net）—— 基于官方 Venera 源 v2.3.0 适配本引擎：
 // - 站点 2026-11 迁移到 API v2（老 /api/galleries/* 已下线，返回 "Use new API"）；
-// - 列表/搜索/详情/评论全部免登录可用；收藏读写用 access_token（Authorization: User <token>）；
-// - 登录：网页登录（站点登录表单带 Cloudflare Turnstile + PoW，纯 API 密码登录走不通）。
-//   网页登录成功后站点会把 access_token / refresh_token 写进 Cookie，WebView 关闭时
-//   宿主抓回全部 Cookie，引擎写进本源声明的 domains，request(withAuth) 从 Cookie 里取 token。
+// - 列表/搜索/详情/评论全部免登录可用（2026-12 登录体系已移除，见下方 init 注释）；
 // - 图片服务器（i*.nhentai.net）不校验 UA / Referer（实测无 UA、okhttp 都 200），但带上
 //   WebView 同款 UA 最稳（cf_clearance 绑定 UA + IP，收藏页之外的 HTML 我们一概不碰）。
 // - 全站被墙：列表/图片都必须开代理，没有国内镜像（同 E-Hentai 待遇），不做域名别名。
@@ -38,15 +35,26 @@ class NhentaiComicSource extends ComicSource {
         }
     }
 
-    // 本引擎的登录态由引擎在网页登录成功后写 save_data('__logged')，读它即可
+    // ── 纯登录模式（用户要求：不登录不给用）──
+    // 站点新前端把登录态放浏览器内存里、Cookie 是服务端会话（名字不固定），
+    // 外部 WebView 的 Cookie 由宿主全量抓取（WebLoginView → loginWithCookieString）。
+    // 所有内容入口都先 requireLogin()，未登录一律「请先登录」。
     get logged() {
         return this.loadData('__logged') != null
     }
 
-    // 与登录态无关的 Cookie（Cloudflare / 年龄门 / 杂项）。站点 2026-12 改版后登录
-    // 用服务端会话 Cookie（HttpOnly，名字不再是 access_token——网页前端自己也不用
-    // Authorization 头，纯靠 Cookie 维持会话），所以「有没有登录」不能再靠找某个
-    // 特定名字，只能排除已知杂项后看还有没有别的 Cookie。
+    requireLogin() {
+        if (!this.logged) throw new Error('请先登录 nhentai 账号')
+    }
+
+    settings = {
+        // 引擎 sources() 的 needLogin 标记（源管理页显示「不登录看不了」）
+        loginRequired: true,
+    }
+
+    // 与登录态无关的 Cookie（Cloudflare / 年龄门 / 杂项）。站点登录态是服务端
+    // 会话 Cookie（HttpOnly、名字不固定——网页前端自己也不带令牌头），判定
+    // 「登录成功」时排除已知杂项后看还有没有别的 Cookie。
     NOISE_COOKIES = ['cf_clearance', 'cf_chl_prog', 'cf_chl_seq_0', 'cf_chl_2', '__cf_bm', 'cf_bm',
         'ui', 'ui-v2', 'password_cryptage', 'age', 'tor_session']
 
@@ -175,6 +183,7 @@ class NhentaiComicSource extends ComicSource {
         title: 'nhentai',
         type: 'multiPartPage',
         load: async () => {
+            this.requireLogin()
             const popular = await this.searchApi('', 1, 'popular-today')
                 .then(data => ({ data }), error => ({ error }))
             const latest = await this.searchApi('', 1, 'date')
@@ -233,6 +242,7 @@ class NhentaiComicSource extends ComicSource {
             { type: 'select', title: '语言', options: ['all-全部', 'chinese-中文', 'japanese-日语', 'english-英语'], default: 'all' },
         ],
         load: async (keyword, options, page) => {
+            this.requireLogin()
             // 站点搜索语法：artist:x / group:x / parody:x / character:x / tag:x / language:x，
             // 还支持 pages:>20、favorites:>500 之类；用户手输的照原样透传
             let query = String(keyword || '').trim()
@@ -258,6 +268,7 @@ class NhentaiComicSource extends ComicSource {
 
     comic = {
         loadInfo: async (target) => {
+            this.requireLogin()
             const id = this.comicId(target)
             const gallery = await this.request('GET', '/galleries/' + id)
             const title = gallery.title || {}
@@ -308,12 +319,14 @@ class NhentaiComicSource extends ComicSource {
         },
         // 详情已把整本页地址全给了（v2 的 pages[].path），直接出全量地址，无需惰性解析
         loadEp: async (target, epId) => {
+            this.requireLogin()
             const gallery = await this.request('GET', '/galleries/' + this.comicId(target))
             return { images: (gallery.pages || []).map(p => this.imageUrl(p.path, 'i')) }
         },
         onImageLoad: () => ({ headers: { 'User-Agent': this.webviewUa } }),
         onThumbnailLoad: () => ({ headers: { 'User-Agent': this.webviewUa } }),
         loadComments: async (target, subId, page, replyTo) => {
+            this.requireLogin()
             if (page > 1) return { comments: [], maxPage: 1 }
             const result = await this.request('GET', '/galleries/' + this.comicId(target) + '/comments')
             const items = Array.isArray(result) ? result :
@@ -358,30 +371,27 @@ class NhentaiComicSource extends ComicSource {
 
     account = {
         // 站点登录表单带 Cloudflare Turnstile + PoW，纯 API 密码登录被 "CAPTCHA solution
-        // is required" 拦死 —— 与绅士漫画同一策略：App 内开真 WebView 让用户自己登，
-        // 完成后站点把 access_token / refresh_token 写进 Cookie，宿主抓回交给引擎。
+        // is required" 拦死 —— 只能网页登录。2026-12 站点改版后登录态是服务端会话
+        // Cookie（名字不固定、网页前端自己也不带令牌头），宿主全量抓 Cookie 进 jar，
+        // 判定「登录成功」= jar 里有非杂项 Cookie。
         loginWithWebview: {
             url: 'https://nhentai.net/login/?next=/',
             checkStatus: () => false,
             onLoginSuccess: async () => {
                 const tokens = await this.tokens()
                 if (tokens.access_token) return
-                // 2026-12 改版后是服务端会话 Cookie（HttpOnly、名字不固定），
-                // 只要 jar 里有「非 Cloudflare 杂项」的 Cookie 就算登录成功，
-                // 后续请求靠 jar 自动带 Cookie，站点服务端认会话。
                 const session = await this.sessionCookies()
                 if (!session.length) {
                     // 附上 jar 里实际的 Cookie 名——用户截图即可诊断站点到底发了什么
                     const all = await Network.getCookies(this.baseUrl)
                     const names = (all || []).map(c => c.name).join(', ') || '（空）'
                     throw new Error('没有拿到登录令牌。站点 Cookie 里只有：' + names +
-                        '。如果这里面看不到任何账号相关的名字，说明站点根本没把登录态写进 Cookie（可能仍在浏览器内存里）——请把这一幕截图发给开发者。')
+                        '。如果这里面看不到任何账号相关的名字，说明站点根本没把登录态写进 Cookie —— 请把这一幕截图发给开发者。')
                 }
             },
         },
         logout: () => {
-            // 旧版删两个 token 名；改版后会话 Cookie 名不固定，把 nhentai 域下
-            // 全部非杂项 Cookie 清掉才算退干净。
+            // 会话 Cookie 名不固定，把 nhentai 域下全部非杂项 Cookie 清掉才算退干净
             Network.getCookies(this.baseUrl).then(async cookies => {
                 const noise = new Set(this.NOISE_COOKIES)
                 const names = (cookies || []).filter(c => !noise.has(c.name)).map(c => c.name)
@@ -393,11 +403,11 @@ class NhentaiComicSource extends ComicSource {
     favorites = {
         multiFolder: false,
         loadComics: async (page, folder) => {
-            if (!this.logged) throw new Error('请先登录 nhentai 账号')
+            this.requireLogin()
             return this.parseList(await this.request('GET', '/favorites?page=' + page, null, true))
         },
         addOrDelFavorite: async (target, folderId, isAdding) => {
-            if (!this.logged) throw new Error('请先登录 nhentai 账号')
+            this.requireLogin()
             const result = await this.request(isAdding ? 'POST' : 'DELETE',
                 '/galleries/' + this.comicId(target) + '/favorite', null, true)
             if (typeof result.favorited === 'boolean' && result.favorited !== isAdding) {
@@ -407,3 +417,4 @@ class NhentaiComicSource extends ComicSource {
         },
     }
 }
+

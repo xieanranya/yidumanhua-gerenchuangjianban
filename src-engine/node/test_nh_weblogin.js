@@ -107,6 +107,23 @@ function check(name, cond, detail) {
   const favReq3 = seenRequests.find(r => /\/favorites/.test(r.url));
   check('Authorization: User tok-123', !!favReq3 && favReq3.headers.Authorization === 'User tok-123', JSON.stringify(favReq3 && favReq3.headers));
 
+  console.log('[5] 纯登录模式：未登录时内容入口全部拦截');
+  // 全新环境（无 jar 无 __logged）：explore / search / detail 应报「请先登录」
+  const e4 = boot({});
+  const ex = await e4.call('explore', ['nhentai', 0]);
+  check('explore 未登录被拦', ex.ok === false && /请先登录 nhentai/.test(ex.error || ''), JSON.stringify(ex).slice(0, 160));
+  const se = await e4.call('search', ['nhentai', 'test', '[]', 1]);
+  check('search 未登录被拦', se.ok === false && /请先登录 nhentai/.test(se.error || ''), JSON.stringify(se).slice(0, 160));
+  const de = await e4.call('detail', ['nhentai', '123']);
+  check('detail 未登录被拦', de.ok === false && /请先登录 nhentai/.test(de.error || ''), JSON.stringify(de).slice(0, 160));
+
+  console.log('[6] 登录后（jar 有会话 Cookie + __logged）explore 放行');
+  const e5 = boot({ 'nhentai.net': [{ name: 'sessionid', value: 'sess-ok' }] });
+  await e5.call('loginWithCookieString', ['nhentai', 'https://nhentai.net/login/', 'sessionid=sess-ok']);
+  const ex5 = await e5.call('explore', ['nhentai', 0]);
+  // explore 放行（走到 searchApi，mock 返回 200 + 空 body → parseList 报「返回了非 JSON」也算放行——不再被登录拦）
+  check('explore 不再被登录拦截', !(ex5.ok === false && /请先登录/.test(ex5.error || '')), JSON.stringify(ex5).slice(0, 160));
+
   console.log(`结果：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);
 })();

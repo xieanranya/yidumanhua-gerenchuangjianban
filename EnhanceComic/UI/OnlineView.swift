@@ -2056,6 +2056,10 @@ struct FavoritesView: View {
                             .padding(.top, 8)
                     }
                 }
+                .refreshable {
+                    // 下拉刷新：重拉第一页，回到站点最新收藏
+                    await load(1)
+                }
             }
         }
         .background(c.bg.ignoresSafeArea())

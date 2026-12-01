@@ -7,6 +7,9 @@ import SwiftUI
 /// 的合并结果。搜索在右上圆钮里。
 struct DiscoverScreen: View {
 
+    /// Tab 根形态不显示返回钮；从首页搜索胶囊推入时保持返回
+    var showsBack: Bool = true
+
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var ui: UiStore
     @Environment(\.appColors) private var c
@@ -44,9 +47,11 @@ struct DiscoverScreen: View {
             // 已从一级 Tab 降级为首页入口的二级页：隐藏系统栏 + 左上返回
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .topLeading) {
-                GlassCircleButton(glyph: .back) { dismiss() }
-                    .padding(.leading, 16)
-                    .padding(.top, safeTop() + 8)
+                if showsBack {
+                    GlassCircleButton(glyph: .back) { dismiss() }
+                        .padding(.leading, 16)
+                        .padding(.top, safeTop() + 8)
+                }
             }
     }
 
@@ -70,6 +75,41 @@ struct DiscoverScreen: View {
                         .padding(.top, 8)
                         .padding(.bottom, 4)
                 }
+
+                // ── 排行榜入口（v2：从 Tab 挪进发现页）──
+                NavigationLink {
+                    RankView()
+                } label: {
+                    HStack(spacing: 12) {
+                        GlyphView(glyph: .rank, tint: c.accent, size: 16, strokeWidth: 1.8)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(c.chip)
+                            )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("排行榜")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(c.fg)
+                            Text("各源热门榜单 · 实时聚合")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(c.fg3)
+                        }
+                        Spacer(minLength: 0)
+                        GlyphView(glyph: .right, tint: c.fg3, size: 13, strokeWidth: 1.6)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(c.card2)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(c.border, lineWidth: 0.5)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
 
                 // 源 chips：默认第一个源（禁漫），最后一个「聚合」
                 // 嵌套在纵向滚动里的横向滚动必须给显式高度，否则手势会被外层吞掉（滑不动）

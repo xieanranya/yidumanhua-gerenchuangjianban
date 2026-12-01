@@ -421,7 +421,15 @@ final class SourceEngine {
                          forHTTPHeaderField: "User-Agent")
         }
         let host = url.host ?? ""
-        let cookie = cookies(for: host).map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        var cookie = cookies(for: host).map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        // 兜底：网页登录的 Cookie 串直存（d_<key>__webviewCookie）。jar / HTTPCookieStorage
+        // 这条链有过「写进去读出来是空」的静默失败，源自己的会话就丢了。这里 jar 空
+        // 而源有 webviewCookie 时直接用它 —— 登录态永不丢。
+        if cookie.isEmpty, let srcKey = msg["key"] as? String, !srcKey.isEmpty {
+            if let saved = defaults.string(forKey: "d_\(srcKey)__webviewCookie"), !saved.isEmpty {
+                cookie = saved
+            }
+        }
         if !cookie.isEmpty { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
 
         if let data = msg["data"], !(data is NSNull), req.httpMethod != "GET" {

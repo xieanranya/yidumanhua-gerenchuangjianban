@@ -21,7 +21,7 @@ enum OnlineSkin {
 
 // MARK: - 顶栏（章节名衬底）
 
-/// 返回 / 章节名+书名 / 页码。衬底是画布色的顶部渐变 —— 画面不会被切掉一块。
+/// v2：浮动元素（返回玻璃圆钮 / 章节名衬字 / 页码胶囊），不再整条横栏压顶。
 struct OnlineTopBar: View {
     let title: String
     let subtitle: String
@@ -29,51 +29,52 @@ struct OnlineTopBar: View {
     let onBack: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 9) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                    .clipShape(Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title.isEmpty ? "阅读" : title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(OnlineSkin.fg)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
                     .lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 10))
-                        .foregroundColor(OnlineSkin.value)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.white.opacity(0.72))
                         .lineLimit(1)
                 }
             }
-
-            Spacer(minLength: 0)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+            .clipShape(Capsule())
 
             Text(pageLabel)
-                .font(.system(size: 10.5))
-                .foregroundColor(OnlineSkin.value)
+                .font(.system(size: 10))
+                .foregroundColor(.white)
                 .lineLimit(1)
                 .monospacedDigit()
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
+                .padding(.vertical, 12)
+                .background(Capsule().fill(.ultraThinMaterial))
+                .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                .clipShape(Capsule())
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 14)
         .padding(.top, 4)
-        .frame(height: 58)
-        .background(
-            LinearGradient(
-                colors: [OnlineSkin.canvas.opacity(0.96), OnlineSkin.canvas.opacity(0.60), OnlineSkin.canvas.opacity(0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-        )
+        .padding(.bottom, 6)
     }
 }
 
@@ -144,18 +145,23 @@ struct OnlineBottomBar: View {
                 Spacer(minLength: 0)
                 key("chevron.right", "下一话", enabled: hasNext, action: onNext)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 6)
             .padding(.top, 2)
-            .padding(.bottom, 4)
+            .padding(.bottom, 2)
         }
+        // v2：悬浮玻璃胶囊底栏（替代整条贴底渐变横栏）
         .background(
-            LinearGradient(
-                colors: [OnlineSkin.canvas.opacity(0), OnlineSkin.canvas.opacity(0.78), OnlineSkin.canvas.opacity(0.97)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .bottom)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(0.28))
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
     }
 
     private func key(_ icon: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {

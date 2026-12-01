@@ -57,6 +57,7 @@ function boot(jarSeed) {
   vm.runInContext('SourceEngine.setEventSink(function(o){ prompt("__event__", JSON.stringify(o)); })', ctx);
   vm.runInContext('SourceEngine.boot()', ctx);
   return {
+    hostKV: host.kv,
     call(name, args) {
       const id = vm.runInContext(`SourceEngine.${name}(${args.map(a => JSON.stringify(a)).join(',')})`, ctx);
       return new Promise(res => {
@@ -123,6 +124,17 @@ function check(name, cond, detail) {
   const ex5 = await e5.call('explore', ['nhentai', 0]);
   // explore 放行（走到 searchApi，mock 返回 200 + 空 body → parseList 报「返回了非 JSON」也算放行——不再被登录拦）
   check('explore 不再被登录拦截', !(ex5.ok === false && /请先登录/.test(ex5.error || '')), JSON.stringify(ex5).slice(0, 160));
+
+  console.log('[7] 直存副本兜底：jar 空 + d_<key>___webviewCookie 有值 → tokens() 回退读副本');
+  const e6 = boot({});
+  // 模拟 WebLoginView 直存（key 规则：d_<key>___webviewCookie，三下划线——1.9.102 少写一个下划线导致兜底失效，1.9.103 修复）
+  e6.hostKV['d_nhentai___webviewCookie'] = 'access_token=copy-token; refresh_token=copy-ref'
+  e6.hostKV['d_nhentai___logged'] = { at: 1, account: 'webview' }
+  seenRequests.length = 0
+  const fav6 = await e6.call('favorites', ['nhentai', 1])
+  const favReq6 = seenRequests.find(r => /\/favorites/.test(r.url))
+  check('tokens() 从副本取到令牌（Authorization: User copy-token）', !!favReq6 && favReq6.headers.Authorization === 'User copy-token', JSON.stringify(favReq6 && favReq6.headers))
+  check('favorites 正常返回（不被登录拦截）', fav6.ok === true, JSON.stringify(fav6).slice(0, 160));
 
   console.log(`结果：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);

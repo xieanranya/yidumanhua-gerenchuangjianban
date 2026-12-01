@@ -110,7 +110,7 @@ struct FavoritesHubView: View {
                 VStack(spacing: 10) {
                     EmptyHint(
                         title: "没有支持收藏的源",
-                        message: "nhentai / E-Hentai / 绅士漫画这类要登录的源才带站点收藏。",
+                        message: "E-Hentai / 绅士漫画这类要登录的源才带站点收藏。",
                         glyph: .heartPlus
                     )
                 }

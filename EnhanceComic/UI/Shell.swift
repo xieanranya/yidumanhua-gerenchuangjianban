@@ -3,10 +3,10 @@ import SwiftUI
 // ==================================================================================== 四 Tab
 
 enum AppTab: String, CaseIterable, Identifiable {
-    // 用户要求的顺序：首页 / 排行榜 / 书架 / 我的（发现降级为首页入口）
+    // v2（对齐设计原型）：首页 / 书架 / 发现 / 我的；排行榜挪进发现页顶部入口
     case home
-    case rank
     case shelf
+    case discover
     case me
 
     var id: String { rawValue }
@@ -14,8 +14,8 @@ enum AppTab: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .home: return "首页"
-        case .rank: return "排行榜"
         case .shelf: return "书架"
+        case .discover: return "发现"
         case .me: return "我的"
         }
     }
@@ -23,13 +23,14 @@ enum AppTab: String, CaseIterable, Identifiable {
     var glyph: Glyph {
         switch self {
         case .home: return .home
-        case .rank: return .rank
         case .shelf: return .shelf
+        case .discover: return .discover
         case .me: return .user
         }
     }
 }
 
+/// v2：浮动胶囊底栏（毛玻璃圆角、悬浮于内容之上），选中项 = 粉色胶囊底 + 品牌墨色字。
 struct AppBottomBar: View {
     let selected: AppTab
     let onSelect: (AppTab) -> Void
@@ -37,41 +38,47 @@ struct AppBottomBar: View {
     @Environment(\.appColors) private var c
 
     var body: some View {
-        VStack(spacing: 0) {
-            HLine()
-            HStack(spacing: 0) {
-                ForEach(AppTab.allCases) { t in
-                    let on = t == selected
-                    Button {
-                        onSelect(t)
-                    } label: {
-                        VStack(spacing: 3) {
-                            GlyphView(
-                                glyph: t.glyph,
-                                tint: on ? c.accent : c.fg3,
-                                size: 21,
-                                strokeWidth: on ? 1.9 : 1.5
-                            )
-                            Text(t.label)
-                                .font(.system(size: 9.5, weight: on ? .semibold : .regular))
-                                .foregroundColor(on ? c.accent : c.fg3)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases) { t in
+                let on = t == selected
+                Button {
+                    onSelect(t)
+                } label: {
+                    VStack(spacing: 2.5) {
+                        GlyphView(
+                            glyph: t.glyph,
+                            tint: on ? c.accentInk : c.fg3,
+                            size: 20,
+                            strokeWidth: on ? 1.9 : 1.5
+                        )
+                        Text(t.label)
+                            .font(.system(size: 9.5, weight: on ? .bold : .regular))
+                            .foregroundColor(on ? c.accentInk : c.fg3)
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 21, style: .continuous)
+                            .fill(on ? c.accent : .clear)
+                    )
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.top, 4)
         }
-        // v3：毛玻璃底栏，背景延伸到 home indicator 区，不然下面会断一截实色
+        .padding(5)
         .background(
-            Rectangle()
+            RoundedRectangle(cornerRadius: 27, style: .continuous)
                 .fill(.ultraThinMaterial)
-                .overlay(c.bg.opacity(c.dark ? 0.62 : 0.55))
-                .ignoresSafeArea(edges: .bottom)
+                .overlay(c.bg.opacity(c.dark ? 0.45 : 0.4))
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 27, style: .continuous)
+                .stroke(c.border, lineWidth: 1)
+        )
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
     }
 }
 
@@ -133,14 +140,14 @@ struct AppRootView: View {
                 HomeScreen()
                     .toolbar(.hidden, for: .navigationBar)
             }
-        case .rank:
-            NavigationStack {
-                RankView()
-                    .toolbar(.hidden, for: .navigationBar)
-            }
         case .shelf:
             NavigationStack {
                 ShelfScreen()
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+        case .discover:
+            NavigationStack {
+                DiscoverScreen()
                     .toolbar(.hidden, for: .navigationBar)
             }
         case .me:

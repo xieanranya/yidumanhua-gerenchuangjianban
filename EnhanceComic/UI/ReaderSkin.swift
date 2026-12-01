@@ -965,6 +965,11 @@ private struct LayoutPanel: View {
                     prefs.autoCropWhiteBorders = $0
                 }
             }
+            HStack(spacing: 14) {
+                InlineSwitchRow(label: "音量键翻页", checked: prefs.volumeTurn, skin: skin) {
+                    prefs.volumeTurn = $0
+                }
+            }
         }
     }
 }

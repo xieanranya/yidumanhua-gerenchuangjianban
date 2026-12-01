@@ -286,33 +286,6 @@ struct DetailView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(c.fg3)
                     Spacer(minLength: 0)
-                    // 本地收藏：进 App 自己的书架（跨源聚合，不依赖源站登录）
-                    Button {
-                        toggleLocalFav()
-                    } label: {
-                        GlyphView(glyph: .heart,
-                                  tint: localFav ? c.accent : .white,
-                                  size: 15, strokeWidth: 1.9)
-                            .frame(width: 33, height: 33)
-                            .background(Circle().fill(localFav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    // 站点收藏：收藏到源站账号（与源站网页同一份收藏夹；未登录时源报中文错）
-                    Button {
-                        toggleSiteFav()
-                    } label: {
-                        GlyphView(glyph: .heartPlus,
-                                  tint: siteFavBusy ? c.fg3 : (siteFav ? c.accent : .white),
-                                  size: 15, strokeWidth: 1.9)
-                            .frame(width: 33, height: 33)
-                            .background(Circle().fill(siteFav ? c.accent.opacity(0.35) : Color.black.opacity(0.26)))
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(siteFavBusy)
                     NavigationLink {
                         AccountView(key: entry.sourceKey, fallbackName: entry.sourceName)
                     } label: {
@@ -323,15 +296,6 @@ struct DetailView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, safeTop() + 6)
                 .padding(.bottom, 8)
-
-                if let siteFavMsg {
-                    Text(siteFavMsg)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(c.bad)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 4)
-                }
 
                 Group {
                     if busy {
@@ -389,6 +353,63 @@ struct DetailView: View {
                                 .padding(.horizontal, 18)
                                 .padding(.top, 10)
                         }
+
+                        // ── 双收藏操作行（原型同款：带文字标签的胶囊）──
+                        HStack(spacing: 10) {
+                            Button {
+                                toggleLocalFav()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    GlyphView(glyph: .heart,
+                                              tint: localFav ? c.accent : c.fg2, size: 14, strokeWidth: 1.9)
+                                    Text(localFav ? "已在本地收藏 ✓" : "本地收藏")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundColor(localFav ? c.accent : c.fg)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(localFav ? c.accent.opacity(0.13) : c.chip)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(localFav ? c.accent.opacity(0.5) : c.border, lineWidth: 1)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                toggleSiteFav()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    GlyphView(glyph: .heartPlus,
+                                              tint: siteFavBusy ? c.fg3 : (siteFav ? c.accent : c.fg2),
+                                              size: 14, strokeWidth: 1.9)
+                                    Text(siteFav ? "已在站点收藏 ✓" : "站点收藏")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundColor(siteFavBusy ? c.fg3 : (siteFav ? c.accent : c.fg))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(siteFav ? c.accent.opacity(0.13) : c.chip)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(siteFav ? c.accent.opacity(0.5) : c.border, lineWidth: 1)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(siteFavBusy)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
+
+                        siteFavMsgText
                         sourceSwitch
                         continueButton
                         downloadButton
@@ -414,6 +435,19 @@ struct DetailView: View {
         work.sourceCount > 1
             ? "\(work.sourceCount) 个源有这本 · 来源 \(entry.sourceName)"
             : "来源 \(entry.sourceName)"
+    }
+
+    /// 站点收藏失败提示（挂在收藏操作行下面）
+    @ViewBuilder
+    private var siteFavMsgText: some View {
+        if let siteFavMsg {
+            Text(siteFavMsg)
+                .font(.system(size: 10.5))
+                .foregroundColor(c.bad)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+        }
     }
 
     /// 同作品多源：这里直接切源，章节和阅读进度各算各的。

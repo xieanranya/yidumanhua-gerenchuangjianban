@@ -230,7 +230,7 @@ class WnacgComicSource extends ComicSource {
         },
         logout: () => {
             Network.deleteCookies(this.baseUrl)
-            this._favoriteIds.clear()
+            this._favoriteIds?.clear()
             this.saveData('name', null)
             this.saveData('account', null)
         },

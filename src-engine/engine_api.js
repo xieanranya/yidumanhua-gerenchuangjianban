@@ -652,7 +652,9 @@
             data: { at: Date.now(), account: 'webview' }
           });
         } catch (e) { }
-        return { ok: true, count: list.length };
+        // names 给登录页显示「已读取哪些 Cookie」——站点改版后 Cookie 名对不对，
+        // 用户截一张图就能诊断，不用再来回猜。
+        return { ok: true, count: list.length, names: list.map(function (c) { return c.name; }) };
       });
     },
 

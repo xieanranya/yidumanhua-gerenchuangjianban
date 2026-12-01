@@ -371,7 +371,11 @@ class NhentaiComicSource extends ComicSource {
                 // 后续请求靠 jar 自动带 Cookie，站点服务端认会话。
                 const session = await this.sessionCookies()
                 if (!session.length) {
-                    throw new Error('没有拿到登录令牌：请确认网页里已经真的登录上（页面能看到自己的账号）后再点「已完成」')
+                    // 附上 jar 里实际的 Cookie 名——用户截图即可诊断站点到底发了什么
+                    const all = await Network.getCookies(this.baseUrl)
+                    const names = (all || []).map(c => c.name).join(', ') || '（空）'
+                    throw new Error('没有拿到登录令牌。站点 Cookie 里只有：' + names +
+                        '。如果这里面看不到任何账号相关的名字，说明站点根本没把登录态写进 Cookie（可能仍在浏览器内存里）——请把这一幕截图发给开发者。')
                 }
             },
         },

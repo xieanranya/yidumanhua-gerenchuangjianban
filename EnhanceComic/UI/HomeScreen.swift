@@ -18,27 +18,14 @@ struct HomeScreen: View {
     @State private var posterDetail: Work?
     @State private var showDiscover = false
 
-    private let columns = [
-        GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 9),
-        GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 9),
-        GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 9),
-    ]
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // ── 页头：大标题 + 副标题（设计原型同款）──
-                Text("首页")
-                    .font(.system(size: 22, weight: .heavy))
-                    .foregroundColor(c.fg)
+                // ── Hero 横幅（v2）：渐变粉底 + 时段问候 + 日期 + 源状态 ──
+                heroBanner
                     .padding(.horizontal, 18)
                     .padding(.top, 8)
-                Text(hub.enabledRows.isEmpty ? "正在准备源…" : "今天也想接着看")
-                    .font(.system(size: 11))
-                    .foregroundColor(c.fg3)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 2)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 16)
 
                 // ── 搜索胶囊：点开发现页（聚合搜索在那里）──
                 Button {
@@ -114,7 +101,7 @@ struct HomeScreen: View {
                     .padding(.bottom, 18)
                 }
 
-                // ── 热门推荐：3 列网格直接铺开（按源顺序取 3 源 · 30 分钟缓存）──
+                // ── 热门推荐：2 列大卡（叠字标题 + 源徽章，v2）──
                 SectionHeader(
                     title: "热门推荐",
                     more: hotBusy ? nil : (hotFrom > 0 ? "已连上 \(hotFrom) 个源" : nil),
@@ -123,7 +110,7 @@ struct HomeScreen: View {
                 .padding(.horizontal, 18)
 
                 if hotBusy {
-                    LoadingBox(height: 190)
+                    LoadingBox(height: 300)
                 } else if hot.isEmpty {
                     Text("这些源这次都没给出内容，回头再刷一次试试。")
                         .font(.system(size: 11.5))
@@ -131,19 +118,19 @@ struct HomeScreen: View {
                         .padding(.horizontal, 18)
                         .padding(.top, 8)
                 } else {
-                    // 6 本（2 行）：给发现入口留出首屏位置
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 12),
+                            GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 12),
+                        ],
+                        alignment: .leading,
+                        spacing: 16
+                    ) {
                         ForEach(Array(hot.prefix(6))) { work in
                             NavigationLink {
                                 DetailView(work: work)
                             } label: {
-                                ComicCell(
-                                    title: work.title,
-                                    cover: work.cover,
-                                    sub: work.sourceCount > 1 ? work.sourceNames : nil,
-                                    badge: work.badge,
-                                    seed: work.norm.hashValue
-                                )
+                                bigCard(work)
                             }
                             .buttonStyle(.plain)
                         }
@@ -177,6 +164,87 @@ struct HomeScreen: View {
         .task {
             await WebDavSync.maybeAutoBackup(history: ui.history)
         }
+    }
+
+    // ══════════════════════ v2 组件 ══════════════════════
+
+    /// Hero 横幅：渐变粉底 + 时段问候 + 日期 + 源状态（替代品牌头标题）
+    private var heroBanner: some View {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let greeting = hour < 5 ? "夜深了" : (hour < 11 ? "早上好" : (hour < 18 ? "下午好" : "晚上好"))
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "M月d日 EEEE"
+        let dateStr = df.string(from: Date())
+        let srcLine = hub.enabledRows.isEmpty
+            ? "正在准备源…"
+            : "\(hub.enabledRows.count) 个源在用 · 今天也想接着看"
+        return ZStack(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [c.accent, c.accent.opacity(0.72)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+            Circle().fill(Color.white.opacity(0.15)).frame(width: 110).offset(x: 36, y: -38)
+            Circle().fill(Color.white.opacity(0.1)).frame(width: 56).offset(x: -18, y: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(greeting)
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundColor(.white)
+                Text("\(dateStr) · \(srcLine)")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.88))
+                    .lineLimit(1)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// v2 热门大卡：高封面 + 底部渐变压字标题 + 左上源徽章（替代 3 列小格）
+    private func bigCard(_ work: Work) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            ZStack {
+                coverGradient(seed: work.norm.hashValue, dark: c.dark)
+                if !work.cover.isEmpty {
+                    RemoteImage(url: work.cover, contentMode: .fill, maxPixel: 700)
+                }
+            }
+            .frame(height: 205)
+            .clipped()
+
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.68)],
+                startPoint: .center, endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(work.title)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Text(work.sourceCount > 1 ? work.sourceNames : work.primary.sourceName)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.white.opacity(0.78))
+                    .lineLimit(1)
+            }
+            .padding(10)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            Text(work.sourceCount > 1 ? "\(work.sourceCount) 个源" : work.primary.sourceName)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(Capsule().fill(Color.black.opacity(0.5)))
+                .padding(8)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(c.border, lineWidth: 1)
+        )
     }
 
     // ══════════════════════ 数据 ══════════════════════

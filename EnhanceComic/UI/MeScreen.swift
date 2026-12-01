@@ -654,6 +654,28 @@ struct HistoryView: View {
     @EnvironmentObject private var ui: UiStore
     @Environment(\.appColors) private var c
 
+    @State private var query = ""
+    @State private var srcFilter: String?
+
+    /// 历史里出现过的源（保序去重）
+    private var srcList: [String] {
+        var out: [String] = []
+        for rec in ui.history where !out.contains(rec.sourceName) { out.append(rec.sourceName) }
+        return out
+    }
+
+    /// 搜索词 + 源筛选后的记录
+    private var filtered: [OnlineRecord] {
+        ui.history.filter { rec in
+            if let srcFilter, rec.sourceName != srcFilter { return false }
+            if query.isEmpty { return true }
+            let q = query.lowercased()
+            return rec.title.lowercased().contains(q)
+                || rec.sourceTitle.lowercased().contains(q)
+                || rec.epTitle.lowercased().contains(q)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             SubHeader(
@@ -672,9 +694,61 @@ struct HistoryView: View {
                 )
                 Spacer(minLength: 0)
             } else {
+                // 搜索框 + 按源筛选 chips
+                HStack(spacing: 8) {
+                    HStack(spacing: 7) {
+                        GlyphView(glyph: .search, tint: c.fg3, size: 13, strokeWidth: 1.9)
+                        TextField("搜标题 / 章节", text: $query)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(c.fg)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                            } label: {
+                                GlyphView(glyph: .back, tint: c.fg3, size: 11, strokeWidth: 2.2)
+                                    .rotationEffect(.degrees(45))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(c.chip))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(c.border, lineWidth: 1))
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+
+                if !srcList.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            Chip(text: "全部源", selected: srcFilter == nil) {
+                                srcFilter = nil
+                            }
+                            ForEach(srcList, id: \.self) { src in
+                                Chip(text: src, selected: srcFilter == src) {
+                                    srcFilter = (srcFilter == src) ? nil : src
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .padding(.top, 8)
+                }
+
+                if filtered.isEmpty {
+                    EmptyHint(
+                        title: "没找到匹配的记录",
+                        message: "换个关键词，或点上面的「全部源」清掉筛选。",
+                        glyph: .search
+                    )
+                    Spacer(minLength: 0)
+                } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(ui.history) { rec in
+                        ForEach(filtered) { rec in
                             NavigationLink {
                                 DetailView(work: rec.asWork)
                             } label: {
@@ -711,6 +785,7 @@ struct HistoryView: View {
                         }
                     }
                     .padding(.bottom, 24)
+                }
                 }
             }
         }
@@ -843,6 +918,9 @@ struct ReaderPrefsSheet: View {
                     }
                     toggleRow("白色工具栏", on: store.prefs.chromeLight) { v in
                         var p = store.prefs; p.chromeLight = v; store.prefs = p
+                    }
+                    toggleRow("音量键翻页（本地漫画）", on: store.prefs.volumeTurn) { v in
+                        var p = store.prefs; p.volumeTurn = v; store.prefs = p
                     }
 
                     SectionHeader(title: "蓝光过滤", inset: false)

@@ -325,6 +325,8 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
     var tapLeftAction: TapAction = .prevPage
     var tapCenterAction: TapAction = .toggleChrome
     var tapRightAction: TapAction = .nextPage
+    /// 音量键翻页（本地阅读器）：音量+ 下一页、音量- 上一页，音量立即拨回原值
+    var volumeTurn = false
 
     init() {}
 
@@ -334,7 +336,7 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
         case doublePage, forceSpread
         case pageGapPercent, grayscale, autoContrast, invert, blueLight
         case keepScreenOn, autoBrightness, brightness, background, doubleTapZoom, chromeLight
-        case scaleMode, tapLeftAction, tapCenterAction, tapRightAction
+        case scaleMode, tapLeftAction, tapCenterAction, tapRightAction, volumeTurn
     }
 
     init(from decoder: Decoder) throws {
@@ -367,6 +369,7 @@ struct ReaderPrefs: Codable, Equatable, Hashable {
         tapLeftAction = (try? c.decode(TapAction.self, forKey: .tapLeftAction)) ?? .prevPage
         tapCenterAction = (try? c.decode(TapAction.self, forKey: .tapCenterAction)) ?? .toggleChrome
         tapRightAction = (try? c.decode(TapAction.self, forKey: .tapRightAction)) ?? .nextPage
+        volumeTurn = (try? c.decode(Bool.self, forKey: .volumeTurn)) ?? false
     }
 
     /// `blueLight` used to be a plain on/off switch. Read either shape so an existing

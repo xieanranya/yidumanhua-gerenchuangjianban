@@ -472,7 +472,7 @@
 
     /**
      * 详情页评论列表（s.comic.loadComments）。
-     * 只有实现了 loadComments 的源可用（nhentai / 禁漫 / 哔咔 / E-Hentai），
+     * 只有实现了 loadComments 的源可用（禁漫 / 哔咔 / E-Hentai），
      * 前端按 detail.canComment 决定显不显示评论区。
      */
     comments: function (key, comicId, page) {

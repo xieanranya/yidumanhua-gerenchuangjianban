@@ -73,10 +73,10 @@ import com.enhance.comic.model.ReaderPrefs
  * 一屏只干一件事，不会像之前那样把滑杆和开关全堆在一起。
  */
 
-// v7 配色（计划书）：画布 #101217 / 面板 #191C23 / 文字 #F2F3F6 / 当前值 #B6BBC8 / 强调淡紫 #CDBBFF
-private val OnlineAccent = Color(0xFFCDBBFF)
-private val OnlineCanvas = Color(0xFF101217)
-private val OnlineSheetBg = Color(0xFF191C23)
+// v2 配色（与全 App 同语言）：画布纯黑 #000 / 面板 #0D0D11 / 文字 #F2F3F6 / 当前值 #B6BBC8 / 强调粉 #FF6E9C
+private val OnlineAccent = Color(0xFFFF6E9C)
+private val OnlineCanvas = Color(0xFF000000)
+private val OnlineSheetBg = Color(0xFF0D0D11)
 private val OnlineFg = Color(0xFFF2F3F6)
 private val OnlineValue = Color(0xFFB6BBC8)
 private val OnlineDisabled = Color(0xFF4A4D58)
@@ -85,7 +85,7 @@ private val OnlineCard = Color(0xFF242428)
 private val OnlineHair = Color(0x1FFFFFFF)
 private val OnlineDim = Color(0x99FFFFFF)
 private val OnlineHint = Color(0x66FFFFFF)
-private val OnlineOnAccent = Color(0xFF1A1526)
+private val OnlineOnAccent = Color(0xFF2B0D1A)
 
 /** v7 顶栏：返回 + 章节名/书名 + 页码胶囊。衬底是画布色的顶部渐变。 */
 @Composable
@@ -148,8 +148,9 @@ internal fun OnlineTopBar(
 }
 
 /**
- * v7 底部栏：进度行（页码 + 细进度条 + 章节序号）+「上一话 / 目录 / 设置 / 下一话」四键。
- * 翻页类布局进度条可拖跳页；条漫类只做展示。衬底是画布色的底部渐变。
+ * v2 底部栏：进度行（页码 + 细进度条 + 章节序号）+「上一话 / 目录 / 设置 / 下一话」四键。
+ * 进度条**所有阅读布局都可拖**——拖动中只更新本地预览（拇指圆点 + 页码跟随），
+ * 松手才真正跳页；条漫布局的滚动由 OnlineScreen 的 onSeek 分发接住。
  */
 @Composable
 internal fun OnlineBottomBar(
@@ -159,13 +160,20 @@ internal fun OnlineBottomBar(
     hasPrev: Boolean,
     hasNext: Boolean,
     chaptersAvailable: Boolean,
-    seekable: Boolean,
     onSeek: (Int) -> Unit,
     onPrev: () -> Unit,
     onContents: () -> Unit,
     onSettings: () -> Unit,
     onNext: () -> Unit,
 ) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableStateOf(0) }
+    val shown = (if (dragging) dragValue else current).coerceIn(0, max(total - 1, 0))
+    val ratio = if (total > 1) ((shown + 1f) / total).coerceIn(0f, 1f) else 1f
+
+    fun pageAt(x: Float, w: Float): Int =
+        (((x.coerceIn(0f, w) / max(w, 1f)) * max(total - 1, 1)).roundToInt()).coerceIn(0, max(total - 1, 0))
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -188,33 +196,64 @@ internal fun OnlineBottomBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "${min(current + 1, max(total, 1))} / $total",
-                color = OnlineValue,
+                "${shown + 1} / $total",
+                color = if (dragging) OnlineFg else OnlineValue,
                 fontSize = 9.5.sp,
                 maxLines = 1,
             )
-            val ratio = if (total > 1) ((current + 1f) / total).coerceIn(0f, 1f) else 1f
-            Box(
+            BoxWithConstraints(
                 Modifier
                     .weight(1f)
                     .padding(horizontal = 10.dp)
-                    .height(20.dp)
-                    .then(if (seekable && total > 1) Modifier.pointerSeek(total, onSeek) else Modifier),
+                    .height(if (dragging) 26.dp else 22.dp)
+                    .pointerInput(total) {
+                        detectTapGestures { o ->
+                            onSeek(pageAt(o.x, size.width.toFloat()))
+                        }
+                    }
+                    .pointerInput(total) {
+                        detectDragGestures(
+                            onDragStart = { o ->
+                                dragging = true
+                                dragValue = pageAt(o.x, size.width.toFloat())
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragValue = pageAt(change.position.x, size.width.toFloat())
+                            },
+                            onDragEnd = {
+                                dragging = false
+                                onSeek(dragValue)
+                            },
+                            onDragCancel = { dragging = false },
+                        )
+                    },
             ) {
+                val w = maxWidth
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color(0x24FFFFFF), RoundedCornerShape(1.5.dp)),
+                        .height(if (dragging) 4.dp else 3.dp)
+                        .background(Color(0x26FFFFFF), RoundedCornerShape(2.dp)),
                 )
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxWidth(ratio)
-                        .height(3.dp)
-                        .background(OnlineAccent, RoundedCornerShape(1.5.dp)),
+                        .height(if (dragging) 4.dp else 3.dp)
+                        .background(OnlineAccent, RoundedCornerShape(2.dp)),
                 )
+                if (dragging) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = (w * ratio - 7.dp).coerceIn(0.dp, (w - 14.dp).coerceAtLeast(0.dp)))
+                            .size(14.dp)
+                            .shadow(3.dp, CircleShape)
+                            .background(OnlineAccent, CircleShape),
+                    )
+                }
             }
             Text(
                 chapterLabel,
@@ -740,7 +779,7 @@ private fun SheetOption(name: String, desc: String, selected: Boolean, onClick: 
             .fillMaxWidth()
             .padding(bottom = 2.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0x1ACDBBFF) else Color.Transparent)
+            .background(if (selected) Color(0x1AFF6E9C) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -904,7 +943,7 @@ internal fun OnlineChapterSheet(
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp)
                             .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) Color(0x1ACDBBFF) else Color.Transparent)
+                            .background(if (active) Color(0x1AFF6E9C) else Color.Transparent)
                             .clickable {
                                 if (!active) onPick(i)
                                 onDismiss()
@@ -951,27 +990,10 @@ private fun SheetOptionRow(label: String, desc: String, selected: Boolean, onCli
     }
 }
 
-/** 点 / 拖都能跳页（底部进度条用）。 */
-private fun Modifier.pointerSeek(total: Int, onSeek: (Int) -> Unit): Modifier =
-    this
-        .pointerInput(total) {
-            detectTapGestures { o ->
-                onSeek(((o.x / size.width) * total).toInt().coerceIn(0, total - 1))
-            }
-        }
-        .pointerInput(total) {
-            detectDragGestures { change, _ ->
-                change.consume()
-                onSeek(((change.position.x / size.width) * total).toInt().coerceIn(0, total - 1))
-            }
-        }
-
-// ==================================================================== 常驻进度条
-
 /**
  * 贴底常驻进度条：随当前页实时更新，点住拖拽预览（拇指圆点 + 页码气泡），
- * 松手跳到目标页。触控区只有细线附近的 22dp 高条，不挡漫画底部的点击，
- * 也不随工具栏隐藏。淡紫 = v7 强调色。
+ * 松手跳到目标页。触控区是细线附近 34dp 高的条，不挡漫画底部的点击，
+ * 也不随工具栏隐藏。粉 = v2 强调色。
  */
 @Composable
 internal fun OnlineProgressRail(current: Int, total: Int, onSeek: (Int) -> Unit) {
@@ -984,7 +1006,7 @@ internal fun OnlineProgressRail(current: Int, total: Int, onSeek: (Int) -> Unit)
     fun pageAt(x: Float, w: Float): Int =
         (((x.coerceIn(0f, w) / max(w, 1f)) * max(total - 1, 1)).roundToInt()).coerceIn(0, total - 1)
 
-    BoxWithConstraints(Modifier.fillMaxWidth().height(if (dragging) 56.dp else 22.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(if (dragging) 62.dp else 34.dp)) {
         val w = maxWidth
         if (dragging) {
             val thumbX = w * ratio
@@ -1009,7 +1031,7 @@ internal fun OnlineProgressRail(current: Int, total: Int, onSeek: (Int) -> Unit)
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(34.dp)
                 .pointerInput(total) {
                     detectTapGestures { o -> onSeek(pageAt(o.x, size.width.toFloat())) }
                 }

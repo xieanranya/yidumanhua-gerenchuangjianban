@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// 在线阅读器自己的视觉（v7 · 按《在线阅读 UI 重构计划书》定稿）。
+/// 在线阅读器自己的视觉（v2 · 与全 App 同语言）。
 ///
-/// 配色取自计划书：画布 #101217 / 面板 #191C23 / 文字 #F2F3F6 / 当前值 #B6BBC8 / 强调淡紫 #CDBBFF。
-/// 淡紫只用在阅读进度、当前选项与「完成」，其余都是深墨衬底上的白灰文字。
-/// 结构：点画面中央呼出上下浮层 —— 顶部章节名、底部「上一话 / 目录 / 设置 / 下一话」四键；
-/// 设置按「阅读 / 图像 / 显示」分三组，每次只显示两三项。
+/// 配色取自 v2 设计基线：画布纯黑 #000 / 面板 #0D0D11 / 强调粉 #FF6E9C（与四个 Tab 一致）。
+/// 粉只用在阅读进度、当前选项与「完成」，其余都是深墨衬底上的白灰文字。
+/// 结构：点画面中央呼出上下浮层 —— 顶部玻璃胶囊组（返回圆钮 / 章节名 / 页码），
+/// 底部玻璃胶囊大卡（可拖进度行 + 上一话 / 目录 / 设置 / 下一话四键）；
+/// 工具栏收起后贴底留一根常驻粉细线（同样可拖）。
 enum OnlineSkin {
-    static let accent = Color(hex: 0xCDBBFF)                            // 强调淡紫
-    static let canvas = Color(hex: 0x101217)                            // 阅绘画布
-    static let sheet  = Color(hex: 0x191C23)                            // 面板
+    static let accent = Color(hex: 0xFF6E9C)                            // 强调粉（v2 全 App 统一）
+    static let canvas = Color(hex: 0x000000)                            // 阅绘画布纯黑
+    static let sheet  = Color(hex: 0x0D0D11)                            // 面板
     static let hair   = Color.white.opacity(0.065)
     static let fg     = Color(hex: 0xF2F3F6)                            // 文字
     static let value  = Color(hex: 0xB6BBC8)                            // 当前值
@@ -17,6 +18,15 @@ enum OnlineSkin {
     static let dim    = Color.white.opacity(0.48)
     static let dim2   = Color.white.opacity(0.30)
     static let scrim  = Color.black.opacity(0.46)
+
+    /// v2 玻璃底座：毛玻璃上叠一层固定深色 tint——压在最亮的漫画页上也不会发白发灰，
+    /// 任何背景下都稳定呈现原型里的深玻璃质感。
+    @ViewBuilder
+    static func glass<S: Shape>(_ shape: S, tint: Double = 0.42) -> some View {
+        shape
+            .fill(Color.black.opacity(tint))
+            .background(.ultraThinMaterial, in: shape)
+    }
 }
 
 // MARK: - 顶栏（章节名衬底）
@@ -35,8 +45,8 @@ struct OnlineTopBar: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(.ultraThinMaterial))
-                    .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                    .background(OnlineSkin.glass(Circle()))
+                    .overlay(Circle().stroke(Color.white.opacity(0.26), lineWidth: 1))
                     .clipShape(Circle())
                     .contentShape(Circle())
             }
@@ -57,8 +67,8 @@ struct OnlineTopBar: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Capsule().fill(.ultraThinMaterial))
-            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+            .background(OnlineSkin.glass(Capsule()))
+            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
             .clipShape(Capsule())
 
             Text(pageLabel)
@@ -68,8 +78,8 @@ struct OnlineTopBar: View {
                 .monospacedDigit()
                 .padding(.horizontal, 10)
                 .padding(.vertical, 12)
-                .background(Capsule().fill(.ultraThinMaterial))
-                .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                .background(OnlineSkin.glass(Capsule()))
+                .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
                 .clipShape(Capsule())
         }
         .padding(.horizontal, 14)
@@ -81,7 +91,8 @@ struct OnlineTopBar: View {
 // MARK: - 底部栏（进度 + 四键）
 
 /// 进度行（页码 + 细进度条 + 章节序号）+「上一话 / 目录 / 设置 / 下一话」。
-/// 翻页类布局进度条可拖跳页；条漫类只做展示（位置本来就是连续的）。
+/// v2：进度条**所有阅读布局都可拖**——拖动中只更新本地预览（拇指圆点 + 页码跟随），
+/// 松手才真正跳页；条漫布局的滚动由 OnlineView 的 scrollJump 接住。
 struct OnlineBottomBar: View {
     let current: Int
     let total: Int
@@ -89,42 +100,65 @@ struct OnlineBottomBar: View {
     let hasPrev: Bool
     let hasNext: Bool
     let chaptersAvailable: Bool
-    let seekable: Bool
     let onSeek: (Int) -> Void
     let onPrev: () -> Void
     let onContents: () -> Void
     let onSettings: () -> Void
     let onNext: () -> Void
 
+    @State private var dragging = false
+    @State private var dragValue = 0
+
+    private var shown: Int {
+        min(max(dragging ? dragValue : current, 0), max(total - 1, 0))
+    }
+
     private var ratio: CGFloat {
         guard total > 1 else { return 1 }
-        return CGFloat(min(current + 1, total)) / CGFloat(total)
+        return CGFloat(shown + 1) / CGFloat(total)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("\(min(current + 1, max(total, 1))) / \(total)")
+                Text("\(min(shown + 1, max(total, 1))) / \(total)")
                     .font(.system(size: 9.5))
-                    .foregroundColor(OnlineSkin.value)
+                    .foregroundColor(dragging ? OnlineSkin.fg : OnlineSkin.value)
                     .monospacedDigit()
+                    .frame(minWidth: 44, alignment: .leading)
 
                 GeometryReader { geo in
+                    let w = max(geo.size.width, 1)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.14)).frame(height: 3)
+                        Capsule().fill(Color.white.opacity(0.15)).frame(height: dragging ? 4 : 3)
                         Capsule().fill(OnlineSkin.accent)
-                            .frame(width: max(3, geo.size.width * ratio), height: 3)
+                            .frame(width: max(3, w * ratio), height: dragging ? 4 : 3)
+                        if dragging {
+                            Circle()
+                                .fill(OnlineSkin.accent)
+                                .frame(width: 13, height: 13)
+                                .shadow(color: .black.opacity(0.4), radius: 3, x: 0, y: 1)
+                                .offset(x: min(max(w * ratio - 6.5, 0), w - 13))
+                        }
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
-                    .contentShape(Rectangle())
-                    .gesture(seekable ?
-                        DragGesture(minimumDistance: 0).onChanged { value in
-                            let r = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
-                            onSeek(Int((r * CGFloat(max(total - 1, 1))).rounded()))
-                        } : nil
+                    .contentShape(Rectangle().inset(by: -14))
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                dragging = true
+                                let r = min(max(value.location.x / w, 0), 1)
+                                dragValue = Int((r * CGFloat(max(total - 1, 1))).rounded())
+                            }
+                            .onEnded { value in
+                                let r = min(max(value.location.x / w, 0), 1)
+                                let target = Int((r * CGFloat(max(total - 1, 1))).rounded())
+                                dragging = false
+                                onSeek(target)
+                            }
                     )
                 }
-                .frame(height: 20)
+                .frame(height: 22)
 
                 Text(chapterLabel)
                     .font(.system(size: 9.5))
@@ -149,19 +183,18 @@ struct OnlineBottomBar: View {
             .padding(.top, 2)
             .padding(.bottom, 2)
         }
-        // v2：悬浮玻璃胶囊底栏（替代整条贴底渐变横栏）
+        // v2：悬浮玻璃胶囊底栏——毛玻璃 + 固定深色 tint，压亮图也稳定
         .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(0.28))
+            OnlineSkin.glass(RoundedRectangle(cornerRadius: 24, style: .continuous), tint: 0.40)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                .stroke(Color.white.opacity(0.24), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
+        .animation(.easeOut(duration: 0.14), value: dragging)
     }
 
     private func key(_ icon: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -722,8 +755,10 @@ struct OnlineSettingsPanel: View {
 // MARK: - 常驻进度条（贴底细线，可拖拽跳页）
 
 /// 常驻在屏幕底部的一条细进度线：随当前页实时更新，点住可拖拽预览、
-/// 松手跳到目标页。触控区只有细线附近 ±11pt，不挡漫画底部的翻页点击；
-/// 拖拽时放大成 4pt + 拇指圆点 + 页码气泡。淡紫 = v7 强调色。
+/// 松手跳到目标页。触控区在细线附近 ±22pt，不挡漫画底部的翻页点击；
+/// 拖拽时放大成 4pt + 拇指圆点 + 页码气泡。粉 = v2 强调色。
+/// 手势用 highPriorityGesture：压住下层 ScrollView / TabView 的抢手势，
+/// 任何阅读布局下都拖得动。
 struct OnlineProgressRail: View {
     let current: Int
     let total: Int
@@ -754,7 +789,7 @@ struct OnlineProgressRail: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(OnlineSkin.sheet.opacity(0.97)))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5))
                         .offset(
                             x: min(max(thumbX, 44), w - 44),
                             y: dragging ? -2 : 0
@@ -777,9 +812,9 @@ struct OnlineProgressRail: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // 触控区只在线附近 ±11pt：不挡漫画底部的翻页点击
-                .contentShape(Rectangle().inset(by: -11))
-                .gesture(
+                // 触控区只在线附近 ±22pt：好抓，又不挡漫画底部的翻页点击
+                .contentShape(Rectangle().inset(by: -22))
+                .highPriorityGesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             if !dragging { dragging = true }
@@ -795,7 +830,7 @@ struct OnlineProgressRail: View {
                 )
             }
         }
-        .frame(height: 24)
+        .frame(height: 30)
         .animation(.easeOut(duration: 0.14), value: dragging)
     }
 }

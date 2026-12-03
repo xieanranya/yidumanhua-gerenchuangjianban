@@ -1476,7 +1476,6 @@ struct OnlineReader: View {
                         hasPrev: chapterIndex > 0,
                         hasNext: chapterIndex < chapters.count - 1,
                         chaptersAvailable: !chapters.isEmpty,
-                        seekable: needsSeekBar,
                         onSeek: { seek(to: $0) },
                         onPrev: { if chapterIndex > 0 { switchChapter(chapterIndex - 1) } },
                         onContents: {
@@ -1642,10 +1641,6 @@ struct OnlineReader: View {
     }
 
     // MARK: - 五种布局
-
-    private var needsSeekBar: Bool {
-        layout == .paged || layout == .double
-    }
 
     @ViewBuilder
     private var content: some View {
@@ -1859,6 +1854,9 @@ struct OnlineReader: View {
 
     private func seek(to target: Int) {
         current = min(max(target, 0), max(total - 1, 0))
+        // 拖工具栏进度条时重置自动隐藏计时，别拖到一半栏先没了
+        hideTask?.cancel()
+        scheduleHide()
     }
 
     /// 进度条跳页：翻页类布局直接改 current（TabView selection 绑定自动翻过去）；

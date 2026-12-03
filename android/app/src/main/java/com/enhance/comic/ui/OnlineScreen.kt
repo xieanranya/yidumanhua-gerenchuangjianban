@@ -1970,12 +1970,14 @@ private fun OnlineReader(
                     hasPrev = false,
                     hasNext = false,
                     chaptersAvailable = false,
-                    seekable = prefs.onlineLayout == ReaderLayout.PAGED ||
-                        prefs.onlineLayout == ReaderLayout.DOUBLE,
                     onSeek = { target ->
                         scope.launch {
-                            val p = if (prefs.onlineLayout == ReaderLayout.DOUBLE) target / 2 else target
-                            pager.scrollToPage(p)
+                            when (prefs.onlineLayout) {
+                                ReaderLayout.DOUBLE -> pager.scrollToPage(target / 2)
+                                ReaderLayout.SLIDE, ReaderLayout.WEBTOON, ReaderLayout.FREE ->
+                                    list.scrollToItem(target)
+                                else -> pager.scrollToPage(target)
+                            }
                         }
                     },
                     onPrev = {},
@@ -2135,12 +2137,13 @@ private fun OnlineLazyReader(
                     hasPrev = nav.index > 0,
                     hasNext = nav.index < nav.chapters.size - 1,
                     chaptersAvailable = nav.chapters.isNotEmpty(),
-                    seekable = prefs.onlineLayout == ReaderLayout.PAGED ||
-                        prefs.onlineLayout == ReaderLayout.DOUBLE,
                     onSeek = { target ->
                         scope.launch {
-                            val p = if (prefs.onlineLayout == ReaderLayout.DOUBLE) target / 2 else target
-                            pager.scrollToPage(p)
+                            when (prefs.onlineLayout) {
+                                ReaderLayout.PAGED -> pager.scrollToPage(target)
+                                ReaderLayout.DOUBLE -> pager.scrollToPage(target / 2)
+                                else -> list.scrollToItem(target)
+                            }
                         }
                     },
                     onPrev = { if (nav.index > 0) onPickChapter(nav.index - 1) },

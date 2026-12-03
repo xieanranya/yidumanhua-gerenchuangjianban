@@ -894,25 +894,46 @@ struct ReaderPrefsSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     NavigationLink {
                         prefsSub("翻页方式") {
-                            SectionHeader(title: "翻页方式", inset: false)
-                                .padding(.horizontal, 18)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 7) {
-                                    ForEach(ReadingMode.allCases) { mode in
-                                        Chip(text: mode.label, selected: store.prefs.readingMode == mode) {
-                                            var p = store.prefs
-                                            p.readingMode = mode
-                                            store.prefs = p
+                            // v2：选项行式（标签 + 说明 + 选中打勾），不再散落的 chips
+                            VStack(spacing: 0) {
+                                ForEach(ReadingMode.allCases) { mode in
+                                    Button {
+                                        var p = store.prefs
+                                        p.readingMode = mode
+                                        store.prefs = p
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(mode.label)
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .foregroundColor(store.prefs.readingMode == mode ? c.accent : c.fg)
+                                                Text(mode == .paged ? "一屏一页，左右或点按翻页"
+                                                     : mode == .vertical ? "上下连续滚动（条漫）"
+                                                     : "左右连续滚动")
+                                                    .font(.system(size: 10))
+                                                    .foregroundColor(c.fg3)
+                                            }
+                                            Spacer(minLength: 0)
+                                            if store.prefs.readingMode == mode {
+                                                GlyphView(glyph: .check, tint: c.accent, size: 14, strokeWidth: 2.2)
+                                            }
                                         }
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 12)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                                            .padding(.leading, 18)
                                     }
                                 }
-                                .padding(.horizontal, 18)
                             }
                             Text("选完立即生效，回到阅读器就能看到。")
                                 .font(.system(size: 10))
                                 .foregroundColor(c.fg3)
                                 .padding(.horizontal, 18)
-                                .padding(.top, 10)
+                                .padding(.top, 12)
                         }
                     } label: {
                         entryRow("翻页方式", value: store.prefs.readingMode.label)
@@ -921,18 +942,21 @@ struct ReaderPrefsSheet: View {
 
                     NavigationLink {
                         prefsSub("显示与方向") {
-                            SectionHeader(title: "显示与方向", inset: false)
+                            SectionHeader(title: "方向与分页", inset: false)
                                 .padding(.horizontal, 18)
-                            toggleRow("从右往左翻（日漫）", on: store.prefs.rightToLeft) { v in
+                            toggleRow("从右往左翻（日漫）", hint: "日漫的阅读顺序", on: store.prefs.rightToLeft) { v in
                                 var p = store.prefs; p.rightToLeft = v; store.prefs = p
                             }
-                            toggleRow("宽页自动对半分", on: store.prefs.splitWidePages) { v in
+                            toggleRow("宽页自动对半分", hint: "单页横图切成两页看", on: store.prefs.splitWidePages) { v in
                                 var p = store.prefs; p.splitWidePages = v; store.prefs = p
                             }
-                            toggleRow("自动裁白边", on: store.prefs.autoCropWhiteBorders) { v in
+                            SectionHeader(title: "画质", inset: false)
+                                .padding(.horizontal, 18)
+                                .padding(.top, 8)
+                            toggleRow("自动裁白边", hint: "只切整行 / 整列全白的边", on: store.prefs.autoCropWhiteBorders) { v in
                                 var p = store.prefs; p.autoCropWhiteBorders = v; store.prefs = p
                             }
-                            toggleRow("白色工具栏", on: store.prefs.chromeLight) { v in
+                            toggleRow("白色工具栏", hint: "工具栏用浅色底", on: store.prefs.chromeLight) { v in
                                 var p = store.prefs; p.chromeLight = v; store.prefs = p
                             }
                         }
@@ -943,32 +967,35 @@ struct ReaderPrefsSheet: View {
 
                     NavigationLink {
                         prefsSub("蓝光过滤") {
-                            SectionHeader(title: "蓝光过滤", inset: false)
-                                .padding(.horizontal, 18)
                             HStack(spacing: 10) {
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(store.prefs.blueLight) },
-                                        set: { v in
-                                            var p = store.prefs
-                                            p.blueLight = Int(v.rounded())
-                                            store.prefs = p
-                                        }
-                                    ),
-                                    in: 0...100
-                                )
-                                .tint(c.accent)
-                                Text("\(store.prefs.blueLight)")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(c.fg3)
-                                    .frame(width: 28)
+                                Text("过滤强度")
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(c.fg)
+                                Spacer(minLength: 0)
+                                Text(store.prefs.blueLight == 0 ? "关闭" : "\(store.prefs.blueLight)%")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundColor(c.accent)
                             }
                             .padding(.horizontal, 18)
-                            Text("0 = 关闭。夜晚看久了眼睛累就往上调。")
+                            .padding(.top, 14)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(store.prefs.blueLight) },
+                                    set: { v in
+                                        var p = store.prefs
+                                        p.blueLight = Int(v.rounded())
+                                        store.prefs = p
+                                    }
+                                ),
+                                in: 0...100
+                            )
+                            .tint(c.accent)
+                            .padding(.horizontal, 18)
+                            Text("0 = 关闭。夜晚看久了眼睛累就往上调，画面会整体蒙一层暖色。")
                                 .font(.system(size: 10))
                                 .foregroundColor(c.fg3)
                                 .padding(.horizontal, 18)
-                                .padding(.top, 6)
+                                .padding(.top, 10)
                         }
                     } label: {
                         entryRow("蓝光过滤", value: store.prefs.blueLight > 0 ? "强度 \(store.prefs.blueLight)" : "未开启")
@@ -1027,18 +1054,30 @@ struct ReaderPrefsSheet: View {
         }
     }
 
-    private func toggleRow(_ title: String, on: Bool, onChange: @escaping (Bool) -> Void) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 12.5))
-                .foregroundColor(c.fg)
+    private func toggleRow(_ title: String, hint: String? = nil, on: Bool, onChange: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 9) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(c.fg)
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 10))
+                        .foregroundColor(c.fg3)
+                }
+            }
             Spacer(minLength: 0)
             Toggle("", isOn: Binding(get: { on }, set: { onChange($0) }))
                 .labelsHidden()
                 .tint(c.accent)
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 4)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+                .padding(.leading, 18)
+        }
     }
 }
 

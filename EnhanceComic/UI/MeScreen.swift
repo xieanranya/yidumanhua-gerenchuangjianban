@@ -513,6 +513,7 @@ struct SourceManagerView: View {
 
     private func sourcePanel(_ row: SourceRow, _ idx: Int) -> some View {
         let groups = SourceHub.lineGroups(for: row.key)
+        // v2：缩进的发丝线细行（去粉卡）——与源行同一套语言
         return VStack(spacing: 0) {
             ForEach(Array(groups.enumerated()), id: \.element.settingKey) { gi, group in
                 if gi > 0 { panelDivider }
@@ -523,11 +524,10 @@ struct SourceManagerView: View {
                 } label: {
                     panelRow(
                         glyph: .layout,
-                        tint: Color(red: 0.28, green: 0.62, blue: 0.92),
-                        title: "\(row.name) \(group.title)",
+                        title: group.title,
                         sub: SourceHub.lineLabel(row.key, group)
                     ) {
-                        GlyphView(glyph: .right, tint: c.fg3, size: 13, strokeWidth: 1.6)
+                        GlyphView(glyph: .right, tint: c.fg3, size: 12, strokeWidth: 1.6)
                     }
                 }
                 .buttonStyle(.plain)
@@ -538,7 +538,6 @@ struct SourceManagerView: View {
                 // 自动签到
                 panelRow(
                     glyph: .spark,
-                    tint: Color(red: 1.00, green: 0.43, blue: 0.61),
                     title: "自动签到",
                     sub: row.logged ? "打开 App 时自动签" : "登录后可用"
                 ) {
@@ -556,7 +555,6 @@ struct SourceManagerView: View {
                 // 立即签到
                 panelRow(
                     glyph: .bookmark,
-                    tint: Color(red: 0.15, green: 0.56, blue: 0.95),
                     title: "立即签到",
                     sub: checkinMsg[row.key]
                         ?? (hub.checkedToday(row.key) ? "今天已签到" : "今天还没签到")
@@ -589,35 +587,28 @@ struct SourceManagerView: View {
                 }
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(c.accent.opacity(0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(c.accent.opacity(0.25), lineWidth: 0.8)
-        )
+        .padding(.bottom, 4)
     }
 
     private var panelDivider: some View {
-        HLine().padding(.leading, 60)
+        HLine().padding(.leading, 66)
     }
 
     @ViewBuilder
     private func panelRow<Trailing: View>(
-        glyph: Glyph, tint: Color, title: String, sub: String,
+        glyph: Glyph, title: String, sub: String,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
-        HStack(spacing: 12) {
-            GlyphView(glyph: glyph, tint: .white, size: 15, strokeWidth: 1.7)
-                .frame(width: 30, height: 30)
+        HStack(spacing: 11) {
+            GlyphView(glyph: glyph, tint: c.fg2, size: 14, strokeWidth: 1.7)
+                .frame(width: 26, height: 26)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(tint)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(c.chip)
                 )
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(c.fg)
                 Text(sub)
                     .font(.system(size: 10))
@@ -627,8 +618,9 @@ struct SourceManagerView: View {
             Spacer(minLength: 0)
             trailing()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 66)
+        .padding(.trailing, 18)
+        .padding(.vertical, 9)
         .contentShape(Rectangle())
     }
 
@@ -936,7 +928,7 @@ struct ReaderPrefsSheet: View {
                                 .padding(.top, 12)
                         }
                     } label: {
-                        entryRow("翻页方式", value: store.prefs.readingMode.label)
+                        entryRow("翻页方式", value: store.prefs.readingMode.label, glyph: .turn)
                     }
                     .buttonStyle(.plain)
 
@@ -961,7 +953,7 @@ struct ReaderPrefsSheet: View {
                             }
                         }
                     } label: {
-                        entryRow("显示与方向", value: store.prefs.rightToLeft ? "日漫向" : "普通向")
+                        entryRow("显示与方向", value: store.prefs.rightToLeft ? "日漫向" : "普通向", glyph: .theme)
                     }
                     .buttonStyle(.plain)
 
@@ -998,7 +990,7 @@ struct ReaderPrefsSheet: View {
                                 .padding(.top, 10)
                         }
                     } label: {
-                        entryRow("蓝光过滤", value: store.prefs.blueLight > 0 ? "强度 \(store.prefs.blueLight)" : "未开启")
+                        entryRow("蓝光过滤", value: store.prefs.blueLight > 0 ? "强度 \(store.prefs.blueLight)" : "未开启", glyph: .sun)
                     }
                     .buttonStyle(.plain)
 
@@ -1032,24 +1024,30 @@ struct ReaderPrefsSheet: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// 第一层入口行：标签 + 当前值 + 箭头
-    private func entryRow(_ title: String, value: String) -> some View {
-        HStack(spacing: 9) {
+    /// 第一层入口行：图标 + 标签 + 当前值 + 箭头（v2：图标块提对比）
+    private func entryRow(_ title: String, value: String, glyph: Glyph) -> some View {
+        HStack(spacing: 11) {
+            GlyphView(glyph: glyph, tint: c.accent, size: 15, strokeWidth: 1.8)
+                .frame(width: 34, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(c.chip)
+                )
             Text(title)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundColor(c.fg)
             Spacer(minLength: 0)
             Text(value)
-                .font(.system(size: 10.5))
-                .foregroundColor(c.fg3)
+                .font(.system(size: 11))
+                .foregroundColor(c.fg2)
                 .lineLimit(1)
             GlyphView(glyph: .right, tint: c.fg3, size: 12, strokeWidth: 1.6)
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 13)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            Rectangle().fill(c.border.opacity(0.6)).frame(height: 0.7)
+            Rectangle().fill(c.border).frame(height: 0.7)
                 .padding(.leading, 18)
         }
     }

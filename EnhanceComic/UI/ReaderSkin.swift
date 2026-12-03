@@ -571,7 +571,18 @@ struct ReaderTopChrome: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(skin.panel)
+        // v2：圆角悬浮卡（不再全宽贴边板），与悬浮胶囊工具栏同一语言
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(skin.panel)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(skin.dim.opacity(0.24), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
     }
 
     /// 根层入口行：标签 + 当前值 + 箭头

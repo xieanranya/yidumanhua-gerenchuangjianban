@@ -828,7 +828,7 @@ extension SourceEngine {
             var out = Data()
             let chunk = 65536
             var buf = [UInt8](repeating: 0, count: chunk)
-            stream.next_in = UnsafeMutablePointer<Bytef>(mutating: src)
+            stream.next_in = src.assumingMemoryBound(to: Bytef.self)
             stream.avail_in = UInt32(data.count)
             try buf.withUnsafeMutableBytes { (bp: UnsafeMutableRawBufferPointer) in
                 stream.next_out = bp.baseAddress?.assumingMemoryBound(to: Bytef.self)

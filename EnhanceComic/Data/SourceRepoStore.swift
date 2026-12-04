@@ -48,6 +48,7 @@ final class SourceRepoStore: ObservableObject {
 
     @Published private(set) var repos: [SourceRepo] = []
     @Published private(set) var lastError: String?
+    @Published private(set) var fetchingURLs: Set<String> = []
 
     private let defaults = UserDefaults.standard
     private static let reposKey = "source_repos_v1"
@@ -66,6 +67,18 @@ final class SourceRepoStore: ObservableObject {
             repos = list
         }
     }
+
+    /// 常用仓库（导入 sheet 里的快捷填充项，非预置——点了才算导入）
+    struct PopularRepo: Hashable {
+        let name: String
+        let url: String
+    }
+    static let popularRepos: [PopularRepo] = [
+        PopularRepo(name: "Aidoku 社区源（英文/多语言）", url: "https://aidoku-community.github.io/sources/index.min.json"),
+        PopularRepo(name: "Aidoku 中文精选", url: "https://0blueyan0.github.io/aidoku-new-zh-sources/index.min.json"),
+        PopularRepo(name: "Aidoku 中文仓 2（DM5 等）", url: "https://raw.githubusercontent.com/wilkques/aidoku-sources/refs/heads/sources/index.min.json"),
+        PopularRepo(name: "Breeze 插件（中文源为主）", url: "https://raw.githubusercontent.com/deretame/Breeze-plugin-list/HEAD/plugins_data.json"),
+    ]
 
     private func persistRepos() {
         if let data = try? JSONEncoder().encode(repos) {
@@ -161,6 +174,8 @@ final class SourceRepoStore: ObservableObject {
     }
 
     func fetchIndex(_ urlString: String) async -> RepoIndex? {
+        await MainActor.run { fetchingURLs.insert(urlString) }
+        defer { Task { await MainActor.run { fetchingURLs.remove(urlString) } } }
         guard let url = URL(string: urlString) else { lastError = "无效的仓库地址"; return nil }
         do {
             var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
@@ -353,6 +368,7 @@ final class SourceRepoStore: ObservableObject {
 
     // MARK: 已装源
 
+
     private static let installedKey = "installed_sources_v1"
 
     @Published private(set) var installed: [InstalledSource] = []
@@ -383,8 +399,11 @@ final class SourceRepoStore: ObservableObject {
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 return "下载失败（HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)）"
             }
-            guard let wasmB64 = Self.unzipAix(data) else { return "源包解析失败（不是有效的 .aix）" }
-            guard SourceEngine.shared.wasmInstallSupport() else { return "引擎未就绪" }
+            guard let unzipped = await SourceEngine.shared.unzipAixAsync(data),
+                  let uz = try? JSONSerialization.jsonObject(with: Data(unzipped.utf8)) as? [String: Any],
+                  (uz["ok"] as? Bool) == true,
+                  let wasmB64 = uz["wasmB64"] as? String else { return "源包解析失败（不是有效的 .aix）" }
+            guard await SourceEngine.shared.wasmInstallSupportAsync() else { return "引擎未就绪" }
             guard let r = await SourceEngine.shared.installAidoku(key: entry.id, wasmB64: wasmB64, sourceJsonB64: nil, metaName: entry.name) else {
                 return "源初始化失败"
             }
@@ -426,14 +445,20 @@ final class SourceRepoStore: ObservableObject {
         }
     }
 
-    /// 引擎启动后把已装的 aidoku 源全部注册回去（幂等，可随时调用）
+    /// 引擎启动后把已装的 aidoku 源全部注册回去（幂等，主线程安全）
     func reRegisterInstalled() {
         loadInstalled()
         for s in installed where s.type == "aidoku" {
             let dir = installDir.appendingPathComponent(s.dirName, isDirectory: true)
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("package.aix")),
-                  let wasmB64 = Self.unzipAix(data) else { continue }
-            Task { _ = await SourceEngine.shared.installAidoku(key: s.key, wasmB64: wasmB64, sourceJsonB64: nil, metaName: s.name) }
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("package.aix")) else { continue }
+            let meta = s
+            Task {
+                guard let unzipped = await SourceEngine.shared.unzipAixAsync(data),
+                      let obj = try? JSONSerialization.jsonObject(with: Data(unzipped.utf8)) as? [String: Any],
+                      (obj["ok"] as? Bool) == true,
+                      let wasmB64 = obj["wasmB64"] as? String else { return }
+                _ = await SourceEngine.shared.installAidoku(key: meta.key, wasmB64: wasmB64, sourceJsonB64: nil, metaName: meta.name)
+            }
         }
     }
 

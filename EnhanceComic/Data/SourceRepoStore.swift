@@ -217,27 +217,33 @@ final class SourceRepoStore: ObservableObject {
     }
 
     nonisolated private static func parseBreeze(_ arr: [[String: Any]]) -> RepoIndex {
-        let sources: [RepoSourceEntry] = arr.compactMap { e in
-            guard let m = e["manifest"] as? [String: Any], let uuid = m["uuid"] as? String else { return nil }
+        var sources: [RepoSourceEntry] = []
+        for e in arr {
+            guard let m = e["manifest"] as? [String: Any], let uuid = m["uuid"] as? String else { continue }
             let name = m["name"] as? String ?? uuid
             let repo = e["repo"] as? String ?? ""
             // Breeze 插件的 js bundle 从插件仓库 release/raw 拉：优先 manifest.packageUrl，缺省用 raw 入口
             let dl: String?
-            if let pu = m["packageUrl"] as? String { dl = pu }
-            else if !repo.isEmpty { dl = "https://raw.githubusercontent.com/\(repo)/HEAD/dist/main.js" }
-            else { dl = nil }
+            if let pu = m["packageUrl"] as? String {
+                dl = pu
+            } else if !repo.isEmpty {
+                dl = "https://raw.githubusercontent.com/" + repo + "/HEAD/dist/main.js"
+            } else {
+                dl = nil
+            }
             var langs: [String] = []
             if let l = m["languages"] as? [String] { langs = l }
-            return RepoSourceEntry(
+            let ver = (m["version"] as? NSString)?.intValue ?? 0
+            sources.append(RepoSourceEntry(
                 id: uuid, name: name,
-                version: (m["version"] as? NSString)?.intValue ?? 0,
+                version: Int(ver),
                 versionText: "\(m["version"] ?? "")",
                 languages: langs, iconURL: m["iconUrl"] as? String,
                 downloadURL: dl,
                 baseURL: m["home"] as? String,
                 kind: "breeze", runnable: true,
                 note: "Breeze 插件 · 运行支持开发中"
-            )
+            ))
         }
         return RepoIndex(name: "Breeze", format: "breeze", sources: sources)
     }

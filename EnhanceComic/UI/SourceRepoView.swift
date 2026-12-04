@@ -1,72 +1,40 @@
 import SwiftUI
 
 // MARK: - 源仓库（我的 → 源管理 → 源仓库）
-// v2 语言：纯黑/纯白底 + 粉强调 + 发丝线行 + Get 胶囊按钮。
-// 不预置仓库，全部由用户手动添加 URL 导入。
+// 照 Aidoku / PicaComic 的源导入交互：粘贴仓库链接 → 列出源 → 点「获取」安装。
+// 页面核心就是导入：空态大按钮 + 底部常驻导入按钮 + 常用仓库一键填充。
 
 struct SourceRepoView: View {
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.appColors) private var ac
     @StateObject private var store = SourceRepoStore.shared
-    @State private var showAddRepo = false
-    @State private var repoURLText = ""
-    @State private var adding = false
+    @State private var showImportSheet = false
+    @State private var importURLText = ""
+    @State private var importing = false
     @State private var toast: String?
     @State private var installing: Set<String> = []
+    @State private var expandedRepo: String?
 
     var body: some View {
         ZStack {
             ac.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                SubHeader(title: "源仓库", onBack: { presentationMode.wrappedValue.dismiss() })
+                SubHeader(title: "源仓库", subtitle: "粘贴仓库链接 · 导入外部漫画源", onBack: { presentationMode.wrappedValue.dismiss() })
                     .environment(\.appColors, ac)
                 if store.repos.isEmpty {
-                    Spacer()
-                    VStack(spacing: 10) {
-                        Text("还没有源仓库")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(ac.fg)
-                        Text("添加一个仓库地址，即可浏览并安装其中的漫画源\n支持 Aidoku（.aix）/ Breeze 插件仓库")
-                            .font(.system(size: 11))
-                            .foregroundColor(ac.fg3)
-                            .multilineTextAlignment(.center)
-                            .lineSpacing(3)
-                    }
-                    Spacer()
+                    emptyState
                 } else {
                     repoList
                 }
-                addButton
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
             }
+            importButtonBar
         }
         .onAppear {
             store.loadInstalled()
-            for r in store.repos where store.cachedIndex(for: r.url) == nil {
-                Task { await store.refreshRepo(r.url) }
-            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: SourceRepoStore.reposChanged)) { _ in
-            objectWillChangeProxy()
-        }
-        .alert("添加源仓库", isPresented: $showAddRepo) {
-            TextField("https://…/index.min.json", text: $repoURLText)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("添加") {
-                let u = repoURLText
-                repoURLText = ""
-                adding = true
-                Task {
-                    let ok = await store.addRepo(u)
-                    adding = false
-                    if !ok { toast = store.lastError ?? "添加失败" }
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("粘贴仓库索引地址（以 index.min.json / index.pb / plugins_data.json 结尾）")
+        .sheet(isPresented: $showImportSheet) {
+            importSheet
+                .environment(\.appColors, ac)
         }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -74,8 +42,8 @@ struct SourceRepoView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(.white)
                     .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Capsule().fill(Color.black.opacity(0.82)))
-                    .padding(.bottom, 30)
+                    .background(Capsule().fill(Color.black.opacity(0.85)))
+                    .padding(.bottom, 90)
                     .transition(.opacity)
                     .onAppear {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
@@ -84,55 +52,247 @@ struct SourceRepoView: View {
                     }
             }
         }
-        .navigationViewStyle(.stack)
     }
 
-    private func objectWillChangeProxy() {
-        // Notification 驱动的刷新（store 的 @Published 变化会自动触发，这里兜底）
-    }
+    // MARK: 空态（还没有导入过仓库）
 
-    private var addButton: some View {
-        Button {
-            showAddRepo = true
-        } label: {
-            HStack(spacing: 6) {
-                if adding { ProgressView().tint(ac.accent) } else { Image(systemName: "plus.circle.fill") }
-                Text(adding ? "正在拉取仓库…" : "添加源仓库")
-                    .font(.system(size: 13, weight: .semibold))
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            Image(systemName: "square.and.arrow.down.on.square")
+                .font(.system(size: 42, weight: .light))
+                .foregroundColor(ac.accent.opacity(0.75))
+            Text("导入源仓库")
+                .font(.system(size: 17, weight: .heavy))
+                .foregroundColor(ac.fg)
+            Text("把漫画源仓库的链接粘贴进来，就能浏览并安装其中的源。")
+                .font(.system(size: 11.5))
+                .foregroundColor(ac.fg3)
+                .multilineTextAlignment(.center)
+                .lineSpacing(4)
+            Button {
+                openImport()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "link")
+                    Text("导入仓库链接")
+                        .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundColor(ac.accentInk)
+                .frame(width: 210, height: 48)
+                .background(RoundedRectangle(cornerRadius: 14).fill(ac.accent))
             }
-            .foregroundColor(ac.accent)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 13).fill(ac.accent.opacity(0.1)))
-            .overlay(RoundedRectangle(cornerRadius: 13).stroke(ac.accent.opacity(0.5), lineWidth: 1))
+            .buttonStyle(.plain)
+            quickRepos
+            Spacer()
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 40)
     }
+
+    /// 常用仓库快捷行（点击直接填入并导入；只是省去复制粘贴，不是预置）
+    private var quickRepos: some View {
+        VStack(spacing: 8) {
+            ForEach(SourceRepoStore.popularRepos, id: \.url) { pr in
+                Button {
+                    importURLText = pr.url
+                    Task { await importRepo(pr.url) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "link.badge.plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(ac.accent)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(pr.name)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(ac.fg)
+                            Text(pr.url)
+                                .font(.system(size: 8.5))
+                                .foregroundColor(ac.fg3)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(ac.accent)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(ac.chip))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ac.border, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 28)
+    }
+
+    // MARK: 底部常驻导入按钮
+
+    private var importButtonBar: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Button {
+                openImport()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus.circle.fill")
+                    Text("导入仓库链接")
+                        .font(.system(size: 13.5, weight: .bold))
+                }
+                .foregroundColor(ac.accentInk)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(RoundedRectangle(cornerRadius: 14).fill(ac.accent))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
+            .padding(.top, 10)
+            .background(
+                LinearGradient(colors: [ac.bg.opacity(0), ac.bg.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            )
+        }
+        .allowsHitTesting(!importing)
+    }
+
+    // MARK: 导入 sheet（粘贴链接 / 选常用仓库）
+
+    private var importSheet: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("导入源仓库")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundColor(ac.fg)
+                Spacer()
+                Button {
+                    showImportSheet = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(ac.fg3)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+            TextField("https://…/index.min.json（仓库索引链接）", text: $importURLText)
+                .font(.system(size: 13))
+                .keyboardType(.URL)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(ac.chip))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(ac.border, lineWidth: 1))
+                .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+                Button {
+                    if let s = UIPasteboard.general.string {
+                        importURLText = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.on.clipboard")
+                        Text("粘贴")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(ac.fg2)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(ac.chip))
+                }
+                .buttonStyle(.plain)
+                Text("以 index.min.json / index.pb / plugins_data.json 结尾的仓库索引")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(ac.fg3)
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+
+            VStack(spacing: 6) {
+                Text("常用仓库（点选自动填入）")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(ac.fg3)
+                ForEach(SourceRepoStore.popularRepos, id: \.url) { pr in
+                    Button {
+                        importURLText = pr.url
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: importURLText == pr.url ? "checkmark.circle.fill" : "link")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(importURLText == pr.url ? ac.accent : ac.fg3)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(pr.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(ac.fg)
+                                Text(pr.url)
+                                    .font(.system(size: 8.5))
+                                    .foregroundColor(ac.fg3)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(importURLText == pr.url ? ac.accent.opacity(0.1) : ac.chip))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(importURLText == pr.url ? ac.accent.opacity(0.5) : ac.border, lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+
+            Spacer(minLength: 0)
+            Button {
+                let u = importURLText
+                Task { await importRepo(u) }
+            } label: {
+                HStack(spacing: 6) {
+                    if importing { ProgressView().tint(ac.accentInk) }
+                    Text(importing ? "正在导入…" : "导入")
+                        .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundColor(ac.accentInk)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(RoundedRectangle(cornerRadius: 14).fill(importURLText.isEmpty ? ac.chip : ac.accent))
+            }
+            .buttonStyle(.plain)
+            .disabled(importURLText.isEmpty || importing)
+            .padding(16)
+        }
+        .presentationDetents([.large])
+    }
+
+    // MARK: 仓库列表（导入后）
 
     private var repoList: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
                 ForEach(store.repos) { repo in
                     repoRow(repo)
-                    let idx = store.repos.firstIndex(where: { $0.id == repo.id }) ?? 0
-                    if idx < store.repos.count - 1 {
+                    if let idx = store.repos.firstIndex(where: { $0.id == repo.id }), idx < store.repos.count - 1 {
                         Rectangle().fill(ac.border).frame(height: 0.7).padding(.leading, 18)
                     }
                 }
-                if let idx = selectedRepoIndex {
-                    repoSources(index: idx)
+                if let repo = store.repos.first(where: { $0.url == expandedRepo }) {
+                    repoSources(repo)
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, 96)
         }
     }
 
-    @State private var selectedRepoIndex: Int?
-
     private func repoRow(_ repo: SourceRepo) -> some View {
-        Button {
+        let expanded = expandedRepo == repo.url
+        let fetching = store.fetchingURLs.contains(repo.url)
+        return Button {
             withAnimation(.easeOut(duration: 0.15)) {
-                selectedRepoIndex = selectedRepoIndex == store.repos.firstIndex(where: { $0.id == repo.id }) ? nil : store.repos.firstIndex(where: { $0.id == repo.id })
+                expandedRepo = expanded ? nil : repo.url
             }
         } label: {
             HStack(spacing: 11) {
@@ -142,11 +302,13 @@ struct SourceRepoView: View {
                         .foregroundColor(ac.fg)
                         .lineLimit(1)
                     HStack(spacing: 6) {
-                        Text(repo.format.uppercased())
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundColor(ac.accent)
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Capsule().fill(ac.accent.opacity(0.12)))
+                        if !repo.format.isEmpty {
+                            Text(repo.format.uppercased())
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundColor(ac.accent)
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .background(Capsule().fill(ac.accent.opacity(0.12)))
+                        }
                         Text(repo.url)
                             .font(.system(size: 9))
                             .foregroundColor(ac.fg3)
@@ -154,28 +316,37 @@ struct SourceRepoView: View {
                     }
                 }
                 Spacer(minLength: 6)
-                Button {
-                    Task { await store.refreshRepo(repo.url) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
+                if fetching {
+                    ProgressView().tint(ac.accent).scaleEffect(0.8)
+                } else {
+                    if let idx = store.cachedIndex(for: repo.url) {
+                        Text("\(idx.sources.count) 个源")
+                            .font(.system(size: 10))
+                            .foregroundColor(ac.fg3)
+                    }
+                    Button {
+                        Task { await store.refreshRepo(repo.url) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(ac.fg3)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        store.removeRepo(repo.url)
+                        if expandedRepo == repo.url { expandedRepo = nil }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(ac.fg3)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(ac.fg3)
-                        .frame(width: 30, height: 30)
                 }
-                .buttonStyle(.plain)
-                Button {
-                    store.removeRepo(repo.url)
-                    if selectedRepoIndex != nil { selectedRepoIndex = nil }
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(ac.fg3)
-                        .frame(width: 30, height: 30)
-                }
-                .buttonStyle(.plain)
-                Image(systemName: selectedRepoIndex == store.repos.firstIndex(where: { $0.id == repo.id }) ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(ac.fg3)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 13)
@@ -184,8 +355,7 @@ struct SourceRepoView: View {
         .buttonStyle(.plain)
     }
 
-    private func repoSources(index: Int) -> some View {
-        let repo = store.repos[index]
+    private func repoSources(_ repo: SourceRepo) -> some View {
         let entries = store.cachedIndex(for: repo.url)?.sources ?? []
         return VStack(spacing: 0) {
             if entries.isEmpty {
@@ -257,7 +427,7 @@ struct SourceRepoView: View {
                         Task {
                             let err = await store.installAidoku(entry: entry, repoURL: repoURL)
                             installing.remove(entry.id)
-                            if let err { toast = err } else { toast = "已安装「\(entry.name)」" }
+                            if let err { toast = err } else { toast = "已安装「\(entry.name)」，去搜索页试试" }
                         }
                     } label: {
                         Text("获取")
@@ -278,5 +448,25 @@ struct SourceRepoView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 11)
         .contentShape(Rectangle())
+    }
+
+    // MARK: 导入动作
+
+    private func openImport() {
+        importURLText = ""
+        showImportSheet = true
+    }
+
+    private func importRepo(_ url: String) async {
+        importing = true
+        let ok = await store.addRepo(url)
+        importing = false
+        if ok {
+            showImportSheet = false
+            expandedRepo = store.repos.first(where: { $0.url == url.trimmingCharacters(in: .whitespacesAndNewlines) })?.url
+            toast = "导入成功，点仓库查看源列表"
+        } else {
+            toast = store.lastError ?? "导入失败，请检查链接"
+        }
     }
 }

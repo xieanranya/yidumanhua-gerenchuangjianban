@@ -18,7 +18,7 @@ struct SourceRepoView: View {
         ZStack {
             ac.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                SubHeader(title: "源仓库", showBack: true, onBack: { presentationMode.wrappedValue.dismiss() })
+                SubHeader(title: "源仓库", onBack: { presentationMode.wrappedValue.dismiss() })
                     .environment(\.appColors, ac)
                 if store.repos.isEmpty {
                     Spacer()

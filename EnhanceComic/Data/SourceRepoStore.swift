@@ -14,6 +14,7 @@ struct RepoSourceEntry: Identifiable, Hashable {
     var kind: String          // "aidoku" / "breeze" / "mihon"
     var runnable: Bool        // mihon=false
     var note: String?
+    var contentRating: Int = 0  // 0 全年龄 / 1 擦边(suggestive) / 2 成人(adult)——Aidoku 索引自带
 }
 
 struct SourceRepo: Identifiable, Hashable, Codable {
@@ -143,7 +144,7 @@ final class SourceRepoStore: ObservableObject {
     private func saveIndexCache(_ index: RepoIndex, for url: String) {
         let payload: [String: Any] = [
             "name": index.name, "format": index.format,
-            "sources": index.sources.map { ["id": $0.id, "name": $0.name, "version": $0.version, "versionText": $0.versionText, "languages": $0.languages, "icon": $0.iconURL ?? "", "download": $0.downloadURL ?? "", "base": $0.baseURL ?? "", "kind": $0.kind, "runnable": $0.runnable, "note": $0.note ?? ""] },
+            "sources": index.sources.map { ["id": $0.id, "name": $0.name, "version": $0.version, "versionText": $0.versionText, "languages": $0.languages, "icon": $0.iconURL ?? "", "download": $0.downloadURL ?? "", "base": $0.baseURL ?? "", "kind": $0.kind, "runnable": $0.runnable, "note": $0.note ?? "", "rating": $0.contentRating] },
         ]
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
             try? data.write(to: cacheFile(for: url))
@@ -225,7 +226,8 @@ final class SourceRepoStore: ObservableObject {
                 versionText: "\(e["version"] as? Int ?? 0)",
                 languages: langs, iconURL: icon, downloadURL: dl,
                 baseURL: e["baseURL"] as? String,
-                kind: "aidoku", runnable: true, note: nil
+                kind: "aidoku", runnable: true, note: nil,
+                contentRating: e["contentRating"] as? Int ?? 0
             )
         }
         return RepoIndex(name: name, format: "aidoku", sources: sources)
@@ -404,7 +406,9 @@ final class SourceRepoStore: ObservableObject {
                   (uz["ok"] as? Bool) == true,
                   let wasmB64 = uz["wasmB64"] as? String else { return "源包解析失败（不是有效的 .aix）" }
             guard await SourceEngine.shared.wasmInstallSupportAsync() else { return "引擎未就绪" }
-            guard let r = await SourceEngine.shared.installAidoku(key: entry.id, wasmB64: wasmB64, sourceJsonB64: nil, metaName: entry.name) else {
+            let metaJson = (uz["sourceJson"] as? String) ?? "{}"
+            let metaB64 = Data(metaJson.utf8).base64EncodedString()
+            guard let r = await SourceEngine.shared.installAidoku(key: entry.id, wasmB64: wasmB64, sourceJsonB64: metaB64, metaName: entry.name) else {
                 return "源初始化失败"
             }
             guard (r["ok"] as? Bool) == true else { return r["error"] as? String ?? "安装失败" }

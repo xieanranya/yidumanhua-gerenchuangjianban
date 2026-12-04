@@ -773,3 +773,72 @@ final class SourceEngine {
 private extension Data {
     var hexString: String { map { String(format: "%02x", $0) }.joined() }
 }
+
+
+// MARK: - 外部源仓库（Aidoku wasm 运行时桥）
+
+extension SourceEngine {
+    /// 引擎是否已启动、可以进行外部源安装
+    func wasmInstallSupport() -> Bool {
+        var ok = false
+        let sem = DispatchSemaphore(value: 0)
+        queue.async {
+            ok = self.bootLocked()
+            sem.signal()
+        }
+        sem.wait()
+        return ok
+    }
+
+    /// 用 JS 端的 readZip 解包 .aix，返回 JSON 文本：{ok, wasmB64, sourceJson, name, id, languages, urls}
+    nonisolated func unzipAixSync(_ data: Data) -> String? {
+        let sem = DispatchSemaphore(value: 0)
+        var out: String?
+        let b64 = data.base64EncodedString()
+        queue.async {
+            guard self.bootLocked(), let js = self.ctx else { sem.signal(); return }
+            let expr = "JSON.stringify(SourceEngine.unzipAix(\(self.jsLiteral(b64))))"
+            out = js.evaluateScript(expr)?.toString()
+            sem.signal()
+        }
+        sem.wait()
+        return out
+    }
+
+    /// 安装一个 Aidoku wasm 源并注册进引擎（返回 {ok, name, site, languages} 或 {ok:false, error}）
+    func installAidoku(key: String, wasmB64: String, sourceJsonB64: String?, metaName: String) async -> [String: Any]? {
+        let json = sourceJsonB64.flatMap { Data(base64Encoded: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return await syncCall("installAidoku", [jsLiteral(key), jsLiteral(wasmB64), jsLiteral(json)])
+    }
+
+    func removeExternalSource(key: String) {
+        queue.async {
+            _ = self.js.evaluateScript("SourceEngine.removeExternalSource(\(self.jsLiteral(key)))")
+        }
+    }
+
+    /// gzip/zlib 解压（源仓库 index.pb 索引用）
+    func gunzipSync(_ data: Data) -> Data? {
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Data? in
+            guard let src = raw.baseAddress, data.count > 0 else { return nil }
+            var stream = z_stream()
+            guard inflateInit2_(&stream, 47, zlibVersion(), Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
+            defer { inflateEnd(&stream) }
+            var out = Data()
+            let chunk = 65536
+            var buf = [UInt8](repeating: 0, count: chunk)
+            stream.next_in = UnsafeMutablePointer<Bytef>(mutating: src)
+            stream.avail_in = UInt32(data.count)
+            repeat {
+                stream.next_out = &buf
+                stream.avail_out = UInt32(chunk)
+                let status = inflate(&stream, Z_NO_FLUSH)
+                let produced = chunk - Int(stream.avail_out)
+                if produced > 0 { out.append(buf, count: produced) }
+                if status == Z_STREAM_END { return out }
+                if status != Z_OK { return nil }
+            } while stream.avail_in > 0 || Int(stream.avail_out) == 0
+            return out
+        }
+    }
+}

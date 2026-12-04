@@ -5001,6 +5001,8 @@ var __SOURCE_CODE = {};
   API.__normalizeChapters = normalizeChapters;
 
   S.SourceEngine = API;
+  // iOS 桥通过裸标识符 SourceEngine.xxx 调用——必须挂到 JS 全局（S 是内部命名空间，全局够不着）
+  try { (typeof globalThis !== "undefined" ? globalThis : this).SourceEngine = API; } catch (e) { }
 })();
 
 (function(){

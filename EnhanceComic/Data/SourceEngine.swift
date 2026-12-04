@@ -1,4 +1,5 @@
 import Foundation
+import zlib
 import JavaScriptCore
 import CommonCrypto
 import UIKit
@@ -808,12 +809,12 @@ extension SourceEngine {
     /// 安装一个 Aidoku wasm 源并注册进引擎（返回 {ok, name, site, languages} 或 {ok:false, error}）
     func installAidoku(key: String, wasmB64: String, sourceJsonB64: String?, metaName: String) async -> [String: Any]? {
         let json = sourceJsonB64.flatMap { Data(base64Encoded: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        return await syncCall("installAidoku", [jsLiteral(key), jsLiteral(wasmB64), jsLiteral(json)])
+        return await syncCall("installAidoku", [jsLiteral(key), jsLiteral(wasmB64), jsLiteral(json)]) as? [String: Any]
     }
 
     func removeExternalSource(key: String) {
         queue.async {
-            _ = self.js.evaluateScript("SourceEngine.removeExternalSource(\(self.jsLiteral(key)))")
+            _ = self.ctx?.evaluateScript("SourceEngine.removeExternalSource(\(self.jsLiteral(key)))")
         }
     }
 
@@ -829,15 +830,17 @@ extension SourceEngine {
             var buf = [UInt8](repeating: 0, count: chunk)
             stream.next_in = UnsafeMutablePointer<Bytef>(mutating: src)
             stream.avail_in = UInt32(data.count)
-            repeat {
-                stream.next_out = &buf
-                stream.avail_out = UInt32(chunk)
-                let status = inflate(&stream, Z_NO_FLUSH)
-                let produced = chunk - Int(stream.avail_out)
-                if produced > 0 { out.append(buf, count: produced) }
-                if status == Z_STREAM_END { return out }
-                if status != Z_OK { return nil }
-            } while stream.avail_in > 0 || Int(stream.avail_out) == 0
+            try buf.withUnsafeMutableBytes { (bp: UnsafeMutableRawBufferPointer) in
+                stream.next_out = bp.baseAddress?.assumingMemoryBound(to: Bytef.self)
+                repeat {
+                    stream.avail_out = UInt32(chunk)
+                    let status = inflate(&stream, Z_NO_FLUSH)
+                    let produced = chunk - Int(stream.avail_out)
+                    if produced > 0 { out.append(buf, count: produced) }
+                    if status == Z_STREAM_END { return }
+                    if status != Z_OK { out = Data(); return }
+                } while stream.avail_in > 0 || Int(stream.avail_out) == 0
+            }
             return out
         }
     }

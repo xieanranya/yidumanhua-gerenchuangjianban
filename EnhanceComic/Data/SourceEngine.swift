@@ -806,6 +806,25 @@ extension SourceEngine {
         return out
     }
 
+    /// 引擎是否已启动、可以进行外部源安装（异步版，主线程安全）
+    func wasmInstallSupportAsync() async -> Bool {
+        await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: self.bootLocked()) }
+        }
+    }
+
+    /// 用 JS 端的 readZip 解包 .aix（异步版，主线程安全）
+    func unzipAixAsync(_ data: Data) async -> String? {
+        await withCheckedContinuation { cont in
+            queue.async {
+                guard self.bootLocked(), let js = self.ctx else { cont.resume(returning: nil); return }
+                let b64 = data.base64EncodedString()
+                let expr = "JSON.stringify(SourceEngine.unzipAix(\(self.jsLiteral(b64))))"
+                cont.resume(returning: js.evaluateScript(expr)?.toString())
+            }
+        }
+    }
+
     /// 安装一个 Aidoku wasm 源并注册进引擎（返回 {ok, name, site, languages} 或 {ok:false, error}）
     func installAidoku(key: String, wasmB64: String, sourceJsonB64: String?, metaName: String) async -> [String: Any]? {
         let json = sourceJsonB64.flatMap { Data(base64Encoded: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"

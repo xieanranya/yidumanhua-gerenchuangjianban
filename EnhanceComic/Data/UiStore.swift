@@ -56,10 +56,16 @@ final class UiStore: ObservableObject {
         } else {
             theme = .auto
         }
-        if let raw = d.string(forKey: Keys.tab), let tab = AppTab(rawValue: raw) {
-            lastTab = tab
+        // v3 三 Tab 迁移：旧四 Tab 的 raw 值映射到新书库/浏览/更多
+        if let raw = d.string(forKey: Keys.tab) {
+            switch raw {
+            case "shelf", "library": lastTab = .library
+            case "discover", "browse": lastTab = .browse
+            case "me", "more": lastTab = .more
+            default: lastTab = .library   // "home"（旧首页已退役）与未知值
+            }
         } else {
-            lastTab = .home
+            lastTab = .library
         }
         if let data = d.data(forKey: Keys.history),
            let list = try? JSONDecoder().decode([OnlineRecord].self, from: data) {

@@ -123,7 +123,7 @@ final class SourceRepoStore: ObservableObject {
     }
 
     private func cacheFile(for url: String) -> URL {
-        let h = sha1Hex(url)
+        let h = Self.sha1Hex(url)
         return cacheDir.appendingPathComponent(h + ".json")
     }
 
@@ -198,7 +198,7 @@ final class SourceRepoStore: ObservableObject {
         return nil
     }
 
-    private static func parseAidoku(_ arr: [[String: Any]], name: String) -> RepoIndex {
+    nonisolated private static func parseAidoku(_ arr: [[String: Any]], name: String) -> RepoIndex {
         let sources: [RepoSourceEntry] = arr.compactMap { e in
             guard let id = e["id"] as? String, let sname = e["name"] as? String else { return nil }
             let langs = (e["languages"] as? [String]) ?? (e["lang"] as? [String]) ?? []
@@ -216,13 +216,16 @@ final class SourceRepoStore: ObservableObject {
         return RepoIndex(name: name, format: "aidoku", sources: sources)
     }
 
-    private static func parseBreeze(_ arr: [[String: Any]]) -> RepoIndex {
+    nonisolated private static func parseBreeze(_ arr: [[String: Any]]) -> RepoIndex {
         let sources: [RepoSourceEntry] = arr.compactMap { e in
             guard let m = e["manifest"] as? [String: Any], let uuid = m["uuid"] as? String else { return nil }
             let name = m["name"] as? String ?? uuid
             let repo = e["repo"] as? String ?? ""
             // Breeze 插件的 js bundle 从插件仓库 release/raw 拉：优先 manifest.packageUrl，缺省用 raw 入口
-            let dl = m["packageUrl"] as? String ?? (repo.isEmpty ? nil : "https://raw.githubusercontent.com/\(repo)/HEAD/dist/main.js")
+            let dl: String?
+            if let pu = m["packageUrl"] as? String { dl = pu }
+            else if !repo.isEmpty { dl = "https://raw.githubusercontent.com/\(repo)/HEAD/dist/main.js" }
+            else { dl = nil }
             var langs: [String] = []
             if let l = m["languages"] as? [String] { langs = l }
             return RepoSourceEntry(
@@ -239,7 +242,7 @@ final class SourceRepoStore: ObservableObject {
         return RepoIndex(name: "Breeze", format: "breeze", sources: sources)
     }
 
-    private static func parseMihon(_ arr: [[String: Any]]) -> RepoIndex {
+    nonisolated private static func parseMihon(_ arr: [[String: Any]]) -> RepoIndex {
         let sources: [RepoSourceEntry] = arr.compactMap { e in
             guard let pkg = e["pkg"] as? String else { return nil }
             let srcs = e["sources"] as? [[String: Any]] ?? []
@@ -262,7 +265,7 @@ final class SourceRepoStore: ObservableObject {
     }
 
     /// Aidoku index.pb：gzip + protobuf。结构化解析顶层，启发式归类字符串字段。
-    static func parseAidokuPb(_ raw: Data) -> RepoIndex {
+    nonisolated static func parseAidokuPb(_ raw: Data) -> RepoIndex {
         var sources: [RepoSourceEntry] = []
         func wireFields(_ data: Data) -> [(Int, Data)] {
             var out: [(Int, Data)] = []
@@ -336,7 +339,7 @@ final class SourceRepoStore: ObservableObject {
         return RepoIndex(name: "Aidoku 兼容仓(pb)", format: "mihon", sources: dedupe(sources))
     }
 
-    private static func dedupe(_ list: [RepoSourceEntry]) -> [RepoSourceEntry] {
+    nonisolated private static func dedupe(_ list: [RepoSourceEntry]) -> [RepoSourceEntry] {
         var seen = Set<String>(), out: [RepoSourceEntry] = []
         for e in list where !seen.contains(e.id) { seen.insert(e.id); out.append(e) }
         return out
@@ -375,8 +378,8 @@ final class SourceRepoStore: ObservableObject {
                 return "下载失败（HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)）"
             }
             guard let wasmB64 = Self.unzipAix(data) else { return "源包解析失败（不是有效的 .aix）" }
-            guard let engine = SourceEngine.shared.wasmInstallSupport() else { return "引擎未就绪" }
-            guard let r = engine.installAidoku(key: entry.id, wasmB64: wasmB64, sourceJsonB64: nil, metaName: entry.name) else {
+            guard SourceEngine.shared.wasmInstallSupport() else { return "引擎未就绪" }
+            guard let r = await SourceEngine.shared.installAidoku(key: entry.id, wasmB64: wasmB64, sourceJsonB64: nil, metaName: entry.name) else {
                 return "源初始化失败"
             }
             guard (r["ok"] as? Bool) == true else { return r["error"] as? String ?? "安装失败" }

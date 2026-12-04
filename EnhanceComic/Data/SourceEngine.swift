@@ -830,8 +830,8 @@ extension SourceEngine {
             var buf = [UInt8](repeating: 0, count: chunk)
             stream.next_in = UnsafeMutableRawPointer(mutating: src).assumingMemoryBound(to: Bytef.self)
             stream.avail_in = UInt32(data.count)
+            var produced = 0
             repeat {
-                var produced = 0
                 var status: Int32 = Z_OK
                 buf.withUnsafeMutableBytes { (bp: UnsafeMutableRawBufferPointer) in
                     stream.next_out = bp.baseAddress?.assumingMemoryBound(to: Bytef.self)

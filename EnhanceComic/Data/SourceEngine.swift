@@ -830,17 +830,19 @@ extension SourceEngine {
             var buf = [UInt8](repeating: 0, count: chunk)
             stream.next_in = UnsafeMutableRawPointer(mutating: src).assumingMemoryBound(to: Bytef.self)
             stream.avail_in = UInt32(data.count)
-            buf.withUnsafeMutableBytes { (bp: UnsafeMutableRawBufferPointer) in
-                stream.next_out = bp.baseAddress?.assumingMemoryBound(to: Bytef.self)
-                repeat {
+            repeat {
+                var produced = 0
+                var status: Int32 = Z_OK
+                buf.withUnsafeMutableBytes { (bp: UnsafeMutableRawBufferPointer) in
+                    stream.next_out = bp.baseAddress?.assumingMemoryBound(to: Bytef.self)
                     stream.avail_out = UInt32(chunk)
-                    let status = inflate(&stream, Z_NO_FLUSH)
-                    let produced = chunk - Int(stream.avail_out)
-                    if produced > 0 { out.append(buf, count: produced) }
-                    if status == Z_STREAM_END { return }
-                    if status != Z_OK { out = Data(); return }
-                } while stream.avail_in > 0 || Int(stream.avail_out) == 0
-            }
+                    status = inflate(&stream, Z_NO_FLUSH)
+                    produced = chunk - Int(stream.avail_out)
+                }
+                if produced > 0 { out.append(buf, count: produced) }
+                if status == Z_STREAM_END { return out }
+                if status != Z_OK { return nil }
+            } while stream.avail_in > 0 || produced == chunk
             return out
         }
     }

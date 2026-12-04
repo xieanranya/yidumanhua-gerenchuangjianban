@@ -9,6 +9,10 @@ struct DiscoverScreen: View {
 
     /// Tab 根形态不显示返回钮；从首页搜索胶囊推入时保持返回
     var showsBack: Bool = true
+    /// 浏览页推入时的预选源（"" = 进页面自动选默认源）
+    var presetSource: String = ""
+    /// 预置搜索词（配 presetSource = "agg" 做聚合搜索直达）
+    var presetQuery: String = ""
 
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var ui: UiStore
@@ -271,6 +275,15 @@ struct DiscoverScreen: View {
             error = nil
         }
         await hub.load()
+
+        // 浏览页推入：直接用预选源/预置搜索词（task(id:) 会带着它们重跑）
+        if picked.isEmpty, !presetSource.isEmpty {
+            await MainActor.run {
+                picked = presetSource
+                if query.isEmpty, !presetQuery.isEmpty { query = presetQuery }
+            }
+            return
+        }
 
         // 第一次进来：默认选禁漫（用户要求第一个界面就是它），禁漫没启用就用排最前的源
         if picked.isEmpty {

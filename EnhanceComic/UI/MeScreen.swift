@@ -315,6 +315,38 @@ struct SourceManagerView: View {
                     .padding(.top, 2)
                     .padding(.bottom, 14)
 
+                // ── 源仓库入口（外部源 .aix / 插件）──
+                NavigationLink {
+                    SourceRepoView()
+                } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: "square.and.arrow.down.on.square")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(c.acc)
+                            .frame(width: 34, height: 34)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(c.acc.opacity(0.1)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("源仓库")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(c.fg)
+                            Text("添加仓库地址 · 安装外部漫画源")
+                                .font(.system(size: 10))
+                                .foregroundColor(c.fg3)
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(c.fg3)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(c.acc.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(c.acc.opacity(0.25), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
                 VStack(spacing: 0) {
                     ForEach(Array(hub.rows.enumerated()), id: \.element.id) { idx, row in
                         sourceCard(row, idx)
@@ -336,6 +368,9 @@ struct SourceManagerView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 30)
             }
+        }
+        .onAppear {
+            SourceRepoStore.shared.reRegisterInstalled()
         }
         .background(c.bg.ignoresSafeArea())
         .overlay(alignment: .topLeading) {

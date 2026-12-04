@@ -168,7 +168,8 @@ final class SourceRepoStore: ObservableObject {
                 baseURL: e["base"] as? String,
                 kind: e["kind"] as? String ?? format,
                 runnable: e["runnable"] as? Bool ?? false,
-                note: e["note"] as? String
+                note: e["note"] as? String,
+                contentRating: e["rating"] as? Int ?? 0
             )
         }
         return RepoIndex(name: obj["name"] as? String ?? "", format: format, sources: sources)

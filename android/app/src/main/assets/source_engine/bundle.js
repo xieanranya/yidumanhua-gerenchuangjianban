@@ -2034,6 +2034,1911 @@ function compute(func, ...args) {
   };
 });
 
+// ===== Aidoku 源运行时（外部源仓库 .aix / wasm） =====
+// ===== Aidoku 源运行时（JS 宿主实现，node 全链路验证版） =====
+var __AidokuRT = (function(){
+
+// ---------- Buffer / UTF-8 / base64 垫片（裸 JSC 无 Buffer/TextEncoder/atob） ----------
+var __Buffer = (function () {
+    function utf8Encode(s) {
+        var out = [];
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+                var c2 = s.charCodeAt(i + 1);
+                if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+                    c = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+                    i++;
+                }
+            }
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+            else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+        return new Uint8Array(out);
+    }
+    function utf8Decode(u8) {
+        var out = '';
+        var i = 0;
+        while (i < u8.length) {
+            var b = u8[i];
+            var cp;
+            if (b < 0x80) { cp = b; i += 1; }
+            else if (b < 0xe0) { cp = ((b & 0x1f) << 6) | (u8[i + 1] & 0x3f); i += 2; }
+            else if (b < 0xf0) { cp = ((b & 0x0f) << 12) | ((u8[i + 1] & 0x3f) << 6) | (u8[i + 2] & 0x3f); i += 3; }
+            else { cp = ((b & 0x07) << 18) | ((u8[i + 1] & 0x3f) << 12) | ((u8[i + 2] & 0x3f) << 6) | (u8[i + 3] & 0x3f); i += 4; }
+            if (cp >= 0x10000) {
+                cp -= 0x10000;
+                out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+            } else {
+                out += String.fromCharCode(cp);
+            }
+        }
+        return out;
+    }
+    function Buf(a) {
+        var u8;
+        if (typeof a === 'number') u8 = new Uint8Array(a);
+        else if (a instanceof ArrayBuffer) u8 = new Uint8Array(a);
+        else if (a instanceof Uint8Array) u8 = new Uint8Array(a);
+        else u8 = new Uint8Array(a);
+        Uint8Array.call(this, u8);
+        for (var i = 0; i < u8.length; i++) this[i] = u8[i];
+        this.length = u8.length;
+    }
+    Buf.prototype = Object.create(Uint8Array.prototype);
+    Buf.prototype.constructor = Buf;
+    Buf.isBuffer = function (x) { return x instanceof Buf; };
+    Buf.from = function (x, enc) {
+        if (typeof x === 'string') return new Buf(utf8Encode(x));
+        return new Buf(x);
+    };
+    Buf.alloc = function (n) { return new Buf(n); };
+    Buf.concat = function (list) {
+        var total = 0;
+        for (var i = 0; i < list.length; i++) total += list[i].length;
+        var out = new Uint8Array(total);
+        var off = 0;
+        for (var j = 0; j < list.length; j++) { out.set(list[j], off); off += list[j].length; }
+        return new Buf(out);
+    };
+    Buf.prototype.subarray = function (a, b) {
+        var r = Uint8Array.prototype.subarray.call(this, a, b === undefined ? this.length : b);
+        var nb = new Buf(r.length);
+        nb.set(r);
+        return nb;
+    };
+    Buf.prototype.slice = function (a, b) { return this.subarray(a, b); };
+    function dv(buf, off) { return new DataView(buf.buffer, buf.byteOffset + off); }
+    Buf.prototype.readUInt32LE = function (o) { return dv(this, o).getUint32(0, true); };
+    Buf.prototype.readInt32LE = function (o) { return dv(this, o).getInt32(0, true); };
+    Buf.prototype.writeUInt32LE = function (v, o) { dv(this, o).setUint32(0, v >>> 0, true); };
+    Buf.prototype.readFloatLE = function (o) { return dv(this, o).getFloat32(0, true); };
+    Buf.prototype.writeFloatLE = function (v, o) { dv(this, o).setFloat32(0, v, true); };
+    Buf.prototype.readDoubleLE = function (o) { return dv(this, o).getFloat64(0, true); };
+    Buf.prototype.toString = function (enc) {
+        if (enc === 'latin1' || enc === 'binary') {
+            var s = '';
+            for (var i = 0; i < this.length; i++) s += String.fromCharCode(this[i]);
+            return s;
+        }
+        return utf8Decode(this);
+    };
+    return Buf;
+})();
+
+var __b64Decode = function (s) {
+    var CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var table = {};
+    for (var i = 0; i < CH.length; i++) table[CH[i]] = i;
+    s = String(s).replace(/[^A-Za-z0-9+/]/g, '');
+    var len = s.length;
+    var outLen = Math.floor(len / 4) * 3;
+    if (len >= 1 && s[len - 1] === '=') outLen--;
+    if (len >= 2 && s[len - 2] === '=') outLen--;
+    var out = new Uint8Array(outLen);
+    var o = 0, acc = 0, bits = 0;
+    for (var j = 0; j < len; j++) {
+        acc = (acc << 6) | table[s[j]];
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o < outLen) out[o++] = (acc >> bits) & 0xff;
+            acc &= (1 << bits) - 1;
+        }
+    }
+    return out;
+};
+
+var __b64Encode = function (u8) {
+    var CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var out = '';
+    for (var i = 0; i < u8.length; i += 3) {
+        var b0 = u8[i], b1 = i + 1 < u8.length ? u8[i + 1] : 0, b2 = i + 2 < u8.length ? u8[i + 2] : 0;
+        out += CH[b0 >> 2] + CH[((b0 & 3) << 4) | (b1 >> 4)];
+        out += i + 1 < u8.length ? CH[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+        out += i + 2 < u8.length ? CH[b2 & 63] : '=';
+    }
+    return out;
+};
+
+var __mods = {};
+function __define(name, fn) { var m = { exports: {} }; fn(m, m.exports, function (p) { return __mods[String(p).replace('./', '')].exports; }); __mods[name] = m; }
+__define('postcard', function (module, exports, require) {
+
+// Postcard 编解码（对齐 AidokuRunner 的 Swift 实现与 aidoku-rs 的 wire 格式）
+// 规则：struct = 字段序连续编码（无 key）；Option = 0x00/0x01+值；
+//       String/Vec = LEB128 varint 长度 + 内容；i32/i64 = zigzag varint；
+//       u8 = 单字节；u16/u32/u64 = varint；f32/f64 = LE IEEE754；bool = 单字节；
+//       enum = varint tag（小值即单字节）；HashMap = varint 长度 + (key+value)*n
+
+'use strict';
+
+function zigzagEncode(n) {
+  // i64 zigzag -> u64 (BigInt)
+  const b = BigInt(n);
+  return (b << 1n) ^ (b >> 63n);
+}
+
+function zigzagDecode(u) {
+  const b = BigInt.asIntN(64, BigInt.asUintN(64, u));
+  return Number((b >> 1n) ^ -(b & 1n));
+}
+
+class Encoder {
+  constructor() { this.buf = []; }
+
+  push(b) { this.buf.push(b & 0xff); }
+
+  bytes(a) { for (const x of a) this.push(x); }
+
+  varint(n) { // n: Number (<=2^53) or BigInt
+    let v = typeof n === 'bigint' ? n : BigInt(n);
+    for (;;) {
+      const byte = Number(v & 0x7fn);
+      v >>= 7n;
+      if (v === 0n) { this.push(byte); break; }
+      this.push(byte | 0x80);
+    }
+  }
+
+  i32(v) { this.varint(BigInt.asUintN(64, zigzagEncode(v))); }
+  i64(v) { this.varint(BigInt.asUintN(64, zigzagEncode(v))); }
+  u8(v) { this.push(v); }
+  u16(v) { this.varint(v); }
+  u32(v) { this.varint(v); }
+  u64(v) { this.varint(v); }
+  bool(v) { this.push(v ? 1 : 0); }
+  string(s) {
+    const utf8 = Buffer.from(s, 'utf8');
+    this.varint(utf8.length);
+    this.bytes(utf8);
+  }
+  f32(v) {
+    const b = Buffer.alloc(4); b.writeFloatLE(v, 0); this.bytes(b);
+  }
+  f64(v) {
+    const b = Buffer.alloc(8); b.writeDoubleLE(v, 0); this.bytes(b);
+  }
+  opt(someFn) {
+    if (someFn === null || someFn === undefined) { this.push(0); }
+    else { this.push(1); someFn(); }
+  }
+  seq(arr, itemFn) {
+    this.varint(arr.length);
+    for (const x of arr) itemFn(x);
+  }
+  map(m, kvFn) {
+    const keys = [...m.keys()];
+    this.varint(keys.length);
+    for (const k of keys) kvFn(k, m.get(k));
+  }
+  data() { return Buffer.from(this.buf); }
+}
+
+class Decoder {
+  constructor(buf) {
+    this.buf = buf instanceof Buffer ? buf : Buffer.from(buf);
+    this.pos = 0;
+  }
+
+  byte() {
+    if (this.pos >= this.buf.length) throw new Error('postcard: EOF');
+    return this.buf[this.pos++];
+  }
+
+  varint() {
+    let result = 0n, shift = 0n;
+    for (;;) {
+      const b = this.byte();
+      result |= BigInt(b & 0x7f) << shift;
+      if ((b & 0x80) === 0) break;
+      shift += 7n;
+    }
+    return result;
+  }
+
+  u8() { return this.byte(); }
+  u32() { return Number(this.varint()); }
+  u64() { return this.varint(); }
+  i32() { return zigzagDecode(this.varint()); }
+  i64() { return zigzagDecode(this.varint()); }
+  bool() { return this.byte() !== 0; }
+  string() {
+    const len = Number(this.varint());
+    const s = this.buf.slice(this.pos, this.pos + len).toString('utf8');
+    this.pos += len;
+    return s;
+  }
+  f32() {
+    const v = this.buf.readFloatLE(this.pos); this.pos += 4; return v;
+  }
+  f64() {
+    const v = this.buf.readDoubleLE(this.pos); this.pos += 8; return v;
+  }
+  opt() { return this.byte() !== 0; }
+  seq() { return Number(this.varint()); }
+  map() { return Number(this.varint()); }
+  take(n) {
+    const b = this.buf.slice(this.pos, this.pos + n);
+    this.pos += n;
+    return b;
+  }
+  eof() { return this.pos >= this.buf.length; }
+}
+
+// ---------- 解码：Aidoku 模型（按 aidoku-rs structs/mod.rs 字段序） ----------
+
+function decodeManga(d) {
+  const m = {};
+  m.key = d.string();
+  m.title = d.string();
+  m.cover = d.opt() ? d.string() : null;
+  m.artists = d.opt() ? d.seq() && Array.from({length: 0}, () => null) : null; // placeholder
+  return m;
+}
+
+// 完整手写解码
+function decManga(d) {
+  const m = {};
+  m.key = d.string();
+  m.title = d.string();
+  m.cover = d.opt() ? d.string() : null;
+  m.artists = d.opt() ? decStrList(d) : null;
+  m.authors = d.opt() ? decStrList(d) : null;
+  m.description = d.opt() ? d.string() : null;
+  m.url = d.opt() ? d.string() : null;
+  m.tags = d.opt() ? decStrList(d) : null;
+  m.status = d.u8();
+  m.contentRating = d.u8();
+  m.viewer = d.u8();
+  m.updateStrategy = d.u8();
+  m.nextUpdateTime = d.opt() ? d.i64() : null;
+  m.chapters = d.opt() ? decChapterList(d) : null;
+  return m;
+}
+
+function decStrList(d) {
+  const n = d.seq();
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(d.string());
+  return out;
+}
+
+function decChapterList(d) {
+  const n = d.seq();
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(decChapter(d));
+  return out;
+}
+
+function decChapter(d) {
+  const c = {};
+  c.key = d.string();
+  c.title = d.opt() ? d.string() : null;
+  c.chapterNumber = d.opt() ? d.f32() : null;
+  c.volumeNumber = d.opt() ? d.f32() : null;
+  c.dateUploaded = d.opt() ? d.i64() : null;
+  c.scanlators = d.opt() ? decStrList(d) : null;
+  c.url = d.opt() ? d.string() : null;
+  c.language = d.opt() ? d.string() : null;
+  c.thumbnail = d.opt() ? d.string() : null;
+  c.locked = d.bool();
+  return c;
+}
+
+function decMangaPageResult(d) {
+  const n = d.seq();
+  const entries = [];
+  for (let i = 0; i < n; i++) entries.push(decManga(d));
+  return { entries, hasNextPage: d.bool() };
+}
+
+const PAGE_URL = 0, PAGE_TEXT = 1, PAGE_IMAGE = 2, PAGE_ZIP = 3;
+
+function decPageContent(d) {
+  const tag = d.u32();
+  if (tag === PAGE_URL) {
+    const url = d.string();
+    const context = d.opt() ? decStrMap(d) : null;
+    return { type: 'url', url, context };
+  } else if (tag === PAGE_TEXT) {
+    return { type: 'text', text: d.string() };
+  } else if (tag === PAGE_IMAGE) {
+    return { type: 'image', imageRef: d.i32() };
+  } else if (tag === PAGE_ZIP) {
+    return { type: 'zip', url: d.string(), path: d.string() };
+  }
+  throw new Error('PageContent tag ' + tag);
+}
+
+function decStrMap(d) {
+  const n = d.map();
+  const m = {};
+  for (let i = 0; i < n; i++) {
+    const k = d.string();
+    m[k] = d.string();
+  }
+  return m;
+}
+
+function decPage(d) {
+  const p = {};
+  p.content = decPageContent(d);
+  p.thumbnail = d.opt() ? d.string() : null;
+  p.hasDescription = d.bool();
+  p.description = d.opt() ? d.string() : null;
+  return p;
+}
+
+function decPageList(d) {
+  const n = d.seq();
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(decPage(d));
+  return out;
+}
+
+// Filter 解码（Rust 手工 Serialize：opt id + opt title + opt hide + type 字符串 + 分支字段）
+function decFilter(d) {
+  const f = {};
+  f.id = d.opt() ? d.string() : null;
+  f.title = d.opt() ? d.string() : null;
+  f.hideFromHeader = d.opt() ? d.bool() : null;
+  const type = d.string();
+  f.type = type;
+  if (type === 'text') {
+    f.placeholder = d.opt() ? d.string() : null;
+  } else if (type === 'sort') {
+    f.canAscend = d.opt() ? d.bool() : null;      // Some(can_ascend)
+    f.options = decStrList(d);
+    f.defaultValue = d.opt() ? decSortDefault(d) : null;
+  } else if (type === 'check') {
+    f.name = d.opt() ? d.string() : null;
+    f.canExclude = d.opt() ? d.bool() : null;     // Some(can_exclude)
+    f.defaultValue = d.opt() ? d.bool() : null;
+  } else if (type === 'select') {
+    f.isGenre = d.opt() ? d.bool() : null;
+    f.usesTagStyle = d.opt() ? d.bool() : null;
+    f.options = decStrList(d);
+    f.ids = d.opt() ? decStrList(d) : null;
+    f.defaultValue = d.opt() ? d.string() : null;
+  } else if (type === 'multi-select') {
+    f.isGenre = d.opt() ? d.bool() : null;
+    f.canExclude = d.opt() ? d.bool() : null;
+    f.usesTagStyle = d.opt() ? d.bool() : null;
+    f.options = decStrList(d);
+    f.ids = d.opt() ? decStrList(d) : null;
+    f.defaultIncluded = d.opt() ? decStrList(d) : null;
+    f.defaultExcluded = d.opt() ? decStrList(d) : null;
+  } else if (type === 'note') {
+    f.text = d.string();
+  } else if (type === 'range') {
+    f.min = d.opt() ? d.f32() : null;
+    f.max = d.opt() ? d.f32() : null;
+    f.decimal = d.opt() ? d.bool() : null;
+  } else {
+    throw new Error('unknown filter type ' + type);
+  }
+  return f;
+}
+
+function decSortDefault(d) {
+  return { index: d.i32(), ascending: d.bool() };
+}
+
+function decFilterList(d) {
+  const n = d.seq();
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(decFilter(d));
+  return out;
+}
+
+function decListing(d) {
+  return { id: d.string(), name: d.string(), kind: d.u8() };
+}
+
+function decListingList(d) {
+  const n = d.seq();
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(decListing(d));
+  return out;
+}
+
+// ---------- 编码：传给 wasm 的参数 ----------
+
+// FilterValue（Rust enum tag 0-5 + payload；Swift 端 encode 同构）
+const FV_TEXT = 0, FV_SORT = 1, FV_CHECK = 2, FV_SELECT = 3, FV_MULTISELECT = 4, FV_RANGE = 5;
+
+function encFilterValue(e, fv) {
+  if (fv.type === 'text') {
+    e.u8(FV_TEXT); e.string(fv.id); e.string(fv.value);
+  } else if (fv.type === 'sort') {
+    e.u8(FV_SORT); e.string(fv.id); e.i32(fv.index); e.bool(fv.ascending);
+  } else if (fv.type === 'check') {
+    e.u8(FV_CHECK); e.string(fv.id); e.i32(fv.value);
+  } else if (fv.type === 'select') {
+    e.u8(FV_SELECT); e.string(fv.id); e.string(fv.value);
+  } else if (fv.type === 'multiselect') {
+    e.u8(FV_MULTISELECT); e.string(fv.id); e.seq(fv.included, (x) => e.string(x)); e.seq(fv.excluded, (x) => e.string(x));
+  } else if (fv.type === 'range') {
+    e.u8(FV_RANGE); e.string(fv.id);
+    e.opt(fv.from !== undefined && fv.from !== null ? () => e.f32(fv.from) : null);
+    e.opt(fv.to !== undefined && fv.to !== null ? () => e.f32(fv.to) : null);
+  } else {
+    throw new Error('unknown filter value type ' + fv.type);
+  }
+}
+
+function encFilterValues(e, fvs) {
+  e.seq(fvs || [], (fv) => encFilterValue(e, fv));
+}
+
+function encListing(e, listing) {
+  e.string(listing.id);
+  e.string(listing.name);
+  e.u8(listing.kind || 0);
+}
+
+// Manga/Chapter 编码（get_manga_update 入参；源内反序列化）
+function encChapter(e, c) {
+  e.string(c.key);
+  e.opt(c.title != null ? () => e.string(c.title) : null);
+  e.opt(c.chapterNumber != null ? () => e.f32(c.chapterNumber) : null);
+  e.opt(c.volumeNumber != null ? () => e.f32(c.volumeNumber) : null);
+  e.opt(c.dateUploaded != null ? () => e.i64(c.dateUploaded) : null);
+  e.opt(c.scanlators != null ? () => e.seq(c.scanlators, (x) => e.string(x)) : null);
+  e.opt(c.url != null ? () => e.string(c.url) : null);
+  e.opt(c.language != null ? () => e.string(c.language) : null);
+  e.opt(c.thumbnail != null ? () => e.string(c.thumbnail) : null);
+  e.bool(c.locked || false);
+}
+
+function encManga(e, m) {
+  e.string(m.key);
+  e.string(m.title);
+  e.opt(m.cover != null ? () => e.string(m.cover) : null);
+  e.opt(m.artists != null ? () => e.seq(m.artists, (x) => e.string(x)) : null);
+  e.opt(m.authors != null ? () => e.seq(m.authors, (x) => e.string(x)) : null);
+  e.opt(m.description != null ? () => e.string(m.description) : null);
+  e.opt(m.url != null ? () => e.string(m.url) : null);
+  e.opt(m.tags != null ? () => e.seq(m.tags, (x) => e.string(x)) : null);
+  e.u8(m.status || 0);
+  e.u8(m.contentRating || 0);
+  e.u8(m.viewer || 0);
+  e.u8(m.updateStrategy || 0);
+  e.opt(m.nextUpdateTime != null ? () => e.i64(m.nextUpdateTime) : null);
+  e.opt(m.chapters != null ? () => e.seq(m.chapters, (c) => encChapter(e, c)) : null);
+}
+
+// Response（process_page_image 入参；这里主要用于 get_image_request 后的场景）
+function encResponse(e, r) {
+  e.u32(r.code || 0);
+  e.map(r.headers instanceof Map ? r.headers : new Map(Object.entries(r.headers || {})), (k, v) => { e.string(k); e.string(v); });
+  // request
+  e.opt(r.request && r.request.url != null ? () => e.string(r.request.url) : null);
+  e.map(r.request && r.request.headers instanceof Map ? r.request.headers : new Map(Object.entries((r.request && r.request.headers) || {})), (k, v) => { e.string(k); e.string(v); });
+  e.i32(r.image || 0);
+}
+
+module.exports = {
+  Encoder, Decoder,
+  zigzagEncode, zigzagDecode,
+  decManga, decChapter, decMangaPageResult, decPage, decPageList,
+  decFilter, decFilterList, decListing, decListingList, decStrList, decStrMap,
+  encFilterValues, encListing, encManga, encChapter, encResponse,
+};
+
+
+});
+__define('zip', function (module, exports, require) {
+
+// 最小 ZIP 读取器（.aix 源包）+ 纯 JS inflate（deflate 解压，puff 风格）
+'use strict';
+
+// ---------------- inflate ----------------
+
+const MAXBITS = 15;
+const MAXLCODES = 286, MAXDCODES = 30, MAXCODES = MAXLCODES + MAXDCODES;
+const FIXLCODES = 288;
+
+function buildHuffman(lengths, n) {
+  // 返回 {count:[], symbol:[]}（puff 构建法）
+  const count = new Array(MAXBITS + 1).fill(0);
+  for (let i = 0; i < n; i++) count[lengths[i]]++;
+  if (count[0] === n) return null; // no codes
+  // over-subscribed 检查：left = 1; for len: left<<=1; left-=count[len]; left<0 → over-subscribed
+  let left = 1;
+  for (let len = 1; len <= MAXBITS; len++) {
+    left <<= 1;
+    left -= count[len];
+    if (left < 0) throw new Error('over-subscribed huffman');
+  }
+  const symbol = new Array(n);
+  const offs = new Array(MAXBITS + 2).fill(0);
+  for (let len = 1; len < MAXBITS; len++) offs[len + 1] = offs[len] + count[len];
+  for (let sym = 0; sym < n; sym++) {
+    if (lengths[sym] !== 0) symbol[offs[lengths[sym]]++] = sym;
+  }
+  return { count, symbol };
+}
+
+class BitReader {
+  constructor(buf) {
+    this.buf = buf;
+    this.pos = 0;
+    this.bitcnt = 0;
+    this.bitbuf = 0;
+  }
+  need(n) {
+    while (this.bitcnt < n) {
+      this.bitbuf |= (this.buf[this.pos++] || 0) << this.bitcnt;
+      this.bitcnt += 8;
+    }
+  }
+  bits(n) {
+    if (n === 0) return 0;
+    this.need(n);
+    const val = this.bitbuf & ((1 << n) - 1);
+    this.bitbuf >>>= n;
+    this.bitcnt -= n;
+    return val;
+  }
+  decode(h) {
+    let code = 0, first = 0, index = 0;
+    for (let len = 1; len <= MAXBITS; len++) {
+      code |= this.bits(1);
+      const count = h.count[len];
+      if (code - count < first) return h.symbol[index + (code - first)];
+      index += count;
+      first += count;
+      first <<= 1;
+      code <<= 1;
+    }
+    throw new Error('invalid huffman code');
+  }
+}
+
+const LENS = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+const LEXT = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+const DISTS = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+const DEXT = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+
+function decodeLength(br, sym) {
+  return LENS[sym - 257] + br.bits(LEXT[sym - 257]);
+}
+function decodeDist(br, sym) {
+  return DISTS[sym] + br.bits(DEXT[sym]);
+}
+
+const LORDER = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+
+function codes(br, out, lenc, distc) {
+  for (;;) {
+    const sym = br.decode(lenc);
+    if (sym < 256) {
+      out.push(sym);
+    } else if (sym === 256) {
+      return;
+    } else {
+      const len = decodeLength(br, sym);
+      const dsym = br.decode(distc);
+      const dist = decodeDist(br, dsym);
+      if (dist > out.length) throw new Error('distance too far');
+      const start = out.length - dist;
+      for (let i = 0; i < len; i++) out.push(out[start + i]);
+    }
+  }
+}
+
+function stored(br, out) {
+  // 对齐字节：丢弃 bitbuf 中剩余的位（puff 做法：直接清零 bitbuf/bitcnt，pos 不动）
+  br.bitbuf = 0;
+  br.bitcnt = 0;
+  const len = br.buf[br.pos] | (br.buf[br.pos + 1] << 8);
+  br.pos += 4; // LEN + NLEN
+  for (let i = 0; i < len; i++) out.push(br.buf[br.pos++] || 0);
+}
+
+function fixed(br, out) {
+  const lengths = new Array(FIXLCODES);
+  let sym = 0;
+  for (; sym < 144; sym++) lengths[sym] = 8;
+  for (; sym < 256; sym++) lengths[sym] = 9;
+  for (; sym < 280; sym++) lengths[sym] = 7;
+  for (; sym < FIXLCODES; sym++) lengths[sym] = 8;
+  const lenc = buildHuffman(lengths, FIXLCODES);
+  const distc = buildHuffman(new Array(MAXDCODES).fill(5), MAXDCODES);
+  codes(br, out, lenc, distc);
+}
+
+function dynamic(br, out) {
+  const nlen = br.bits(5) + 257;
+  const ndist = br.bits(5) + 1;
+  const ncode = br.bits(4) + 4;
+  const lengths = new Array(MAXCODES).fill(0);
+  for (let i = 0; i < ncode; i++) lengths[LORDER[i]] = br.bits(3);
+  // puff: construct(&lencode, lengths, 19) —— 传完整 19 个符号（按 LORDER 乱序写入，不能截断）
+  const lenc = buildHuffman(lengths.slice(0, 19), 19);
+  // decode code lengths
+  for (let i = 0; i < nlen + ndist;) {
+    let sym = br.decode(lenc);
+    if (sym < 16) {
+      lengths[i++] = sym;
+    } else {
+      let len = 0;
+      if (sym === 16) {
+        if (i === 0) throw new Error('repeat with no previous');
+        len = lengths[i-1];
+        sym = 3 + br.bits(2);
+      } else if (sym === 17) {
+        sym = 3 + br.bits(3);
+      } else {
+        sym = 11 + br.bits(7);
+      }
+      while (sym--) lengths[i++] = len;
+    }
+  }
+  if (lengths[256] === 0) throw new Error('no end-of-block');
+  const lc = buildHuffman(lengths.slice(0, nlen), nlen);
+  const dc = buildHuffman(lengths.slice(nlen, nlen + ndist), ndist);
+  codes(br, out, lc, dc);
+}
+
+function inflate(buf) {
+  const br = new BitReader(buf);
+  const out = [];
+  let last;
+  do {
+    last = br.bits(1);
+    const type = br.bits(2);
+    if (type === 0) stored(br, out);
+    else if (type === 1) fixed(br, out);
+    else if (type === 2) dynamic(br, out);
+    else throw new Error('invalid block type');
+  } while (!last);
+  return Buffer.from(out);
+}
+
+// ---------------- zip reader ----------------
+
+function readZip(buf) {
+  // 从尾部找 EOCD
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65536); i--) {
+    if (buf[i] === 0x50 && buf[i+1] === 0x4b && buf[i+2] === 0x05 && buf[i+3] === 0x06) {
+      eocd = i; break;
+    }
+  }
+  if (eocd < 0) throw new Error('zip: EOCD not found');
+  const cdCount = buf.readUInt16LE(eocd + 10);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  const entries = {};
+  let p = cdOffset;
+  for (let i = 0; i < cdCount; i++) {
+    if (!(buf[p] === 0x50 && buf[p+1] === 0x4b && buf[p+2] === 0x01)) throw new Error('zip: bad central dir');
+    const method = buf.readUInt16LE(p + 10);
+    const compSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const lho = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nameLen).toString('utf8');
+    // local header
+    const lhNameLen = buf.readUInt16LE(lho + 26);
+    const lhExtraLen = buf.readUInt16LE(lho + 28);
+    const dataStart = lho + 30 + lhNameLen + lhExtraLen;
+    const raw = buf.slice(dataStart, dataStart + compSize);
+    entries[name] = method === 0 ? Buffer.from(raw) : inflate(raw);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+module.exports = { inflate, readZip };
+
+
+});
+__define('html', function (module, exports, require) {
+
+// HTML 解析器 + CSS 选择器（jsoup/SwiftSoup 兼容子集）
+// DOM 节点：{type:'element'|'text'|'comment'|'data', tagName, attrs, children, parent}
+// Document 即根 element。选择器支持：tag * .c #id [attr] [attr=v] [attr^=v] [attr$=v] [attr*=v]
+// 后代 空格 / 直接子代 > / 相邻 + / 兄弟 ~ / 逗号分组
+// :first-child :last-child :nth-child(n) :first-of-type :last-of-type :empty
+// :contains(x) :containsOwn(x) :matches(re) :not(sel) :has(sel) :eq(n) :gt(n) :lt(n)
+
+'use strict';
+
+function decodeEntities(s) {
+  return s
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&#x?[0-9a-fA-F]+;/g, (m) => {
+      const num = m.startsWith('&#x') ? parseInt(m.slice(3, -1), 16) : parseInt(m.slice(2, -1), 10);
+      return Number.isNaN(num) ? m : String.fromCodePoint(num);
+    })
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+}
+
+function encodeEntities(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const VOID_TAGS = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+const RAW_TEXT_TAGS = new Set(['script', 'style']);
+
+function makeElement(tagName, parent) {
+  return { type: 'element', tagName: tagName.toLowerCase(), attrs: {}, children: [], parent: parent || null };
+}
+
+function makeText(text, parent) {
+  return { type: 'text', text, parent: parent || null };
+}
+
+function parseHtml(str, baseUrl) {
+  const root = makeElement('#document', null);
+  root.baseUrl = baseUrl || null;
+  let cur = root;
+  let i = 0;
+  const len = str.length;
+  const openStack = [root];
+
+  const appendText = (raw) => {
+    if (!raw) return;
+    cur.children.push(makeText(raw, cur));
+  };
+
+  while (i < len) {
+    const lt = str.indexOf('<', i);
+    if (lt < 0) { appendText(decodeEntities(str.slice(i))); break; }
+    if (lt > i) appendText(decodeEntities(str.slice(i, lt)));
+    // comment / doctype
+    if (str.startsWith('<!--', lt)) {
+      const end = str.indexOf('-->', lt + 4);
+      const node = { type: 'comment', text: str.slice(lt + 4, end < 0 ? len : end), parent: cur };
+      cur.children.push(node);
+      i = end < 0 ? len : end + 3;
+      continue;
+    }
+    if (str.startsWith('<!', lt)) {
+      const end = str.indexOf('>', lt);
+      i = end < 0 ? len : end + 1;
+      continue;
+    }
+    if (str.startsWith('</', lt)) {
+      const end = str.indexOf('>', lt);
+      const tag = str.slice(lt + 2, end < 0 ? len : end).trim().toLowerCase();
+      // pop to matching open tag (容错：找不到就忽略)
+      let idx = -1;
+      for (let k = openStack.length - 1; k > 0; k--) {
+        if (openStack[k].tagName === tag) { idx = k; break; }
+      }
+      if (idx > 0) openStack.length = idx;
+      cur = openStack[openStack.length - 1];
+      i = end < 0 ? len : end + 1;
+      continue;
+    }
+    // start tag
+    const tagMatch = /^<([a-zA-Z][a-zA-Z0-9:-]*)/.exec(str.slice(lt, lt + 64));
+    if (!tagMatch) { appendText('&lt;'); i = lt + 1; continue; }
+    const tag = tagMatch[1].toLowerCase();
+    let p = lt + tagMatch[0].length;
+    const el = makeElement(tag, cur);
+    // attributes
+    for (;;) {
+      while (p < len && /\s/.test(str[p])) p++;
+      if (p >= len) break;
+      if (str[p] === '>' ) { p++; break; }
+      if (str[p] === '/' && str[p+1] === '>') { p += 2; break; }
+      const am = /^([^\s=/>]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]*)))?/.exec(str.slice(p));
+      if (!am) { p++; continue; }
+      const key = am[1].toLowerCase();
+      const val = am[3] !== undefined ? am[3] : am[4] !== undefined ? am[4] : am[5] !== undefined ? am[5] : '';
+      el.attrs[key] = decodeEntities(val);
+      p += am[0].length;
+    }
+    cur.children.push(el);
+    if (RAW_TEXT_TAGS.has(tag)) {
+      // 原文内容直到闭合标签
+      const closeRe = new RegExp('</' + tag + '\\s*>', 'i');
+      const rest = str.slice(p);
+      const m = closeRe.exec(rest);
+      const content = m ? rest.slice(0, m.index) : rest;
+      el.children.push({ type: 'data', text: content, parent: el });
+      if (m) p += m.index + m[0].length; else p = len;
+      i = p;
+      continue;
+    }
+    if (!VOID_TAGS.has(tag)) {
+      openStack.push(el);
+      cur = el;
+    }
+    i = p;
+  }
+  return root;
+}
+
+// ---------------- DOM helpers（jsoup 语义） ----------------
+
+function elementText(el) {
+  let out = '';
+  const walk = (n) => {
+    if (n.type === 'text') out += n.text;
+    else if (n.type === 'element') {
+      if (n.tagName === 'br') out += ' ';
+      n.children.forEach(walk);
+    }
+  };
+  el.children.forEach(walk);
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function ownText(el) {
+  let out = '';
+  for (const c of el.children) {
+    if (c.type === 'text') out += c.text;
+    else if (c.type === 'element' && c.tagName === 'br') out += ' ';
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function outerHtml(el) {
+  if (el.type === 'text') return encodeEntities(el.text);
+  if (el.type === 'comment') return '<!--' + el.text + '-->';
+  if (el.type === 'data') return el.text;
+  const attrs = Object.entries(el.attrs)
+    .map(([k, v]) => v === '' ? ` ${k}` : ` ${k}="${encodeEntities(v)}"`)
+    .join('');
+  const inner = el.children.map(outerHtml).join('');
+  return `<${el.tagName}${attrs}>${inner}</${el.tagName}>`;
+}
+
+function innerHtml(el) {
+  return el.children.map(outerHtml).join('');
+}
+
+function resolveUrl(base, href) {
+  if (!href) return '';
+  try {
+    if (/^https?:\/\//i.test(href)) return href;
+    return new URL(href, base || undefined).toString();
+  } catch (e) {
+    return href;
+  }
+}
+
+// ---------------- CSS 选择器 ----------------
+
+function tokenizeSelector(sel) {
+  // 输出：[ [ {combinator, simple} ], ... ]（逗号分组）
+  const groups = [];
+  let cur = [];
+  let i = 0;
+  const n = sel.length;
+  let combinator = ' ';
+  const readSimple = () => {
+    let s = '';
+    while (i < n) {
+      const c = sel[i];
+      if (c === '[') {
+        const end = sel.indexOf(']', i);
+        s += sel.slice(i, end + 1); i = end + 1;
+      } else if (c === '(') {
+        // 函数式伪类，括号内可能有引号
+        let depth = 1, j = i + 1;
+        while (j < n && depth > 0) {
+          if (sel[j] === '(') depth++;
+          else if (sel[j] === ')') depth--;
+          j++;
+        }
+        s += sel.slice(i, j); i = j;
+      } else if (/[\w\-*#.:]/.test(c)) {
+        s += c; i++;
+      } else break;
+    }
+    return s;
+  };
+  while (i < n) {
+    const c = sel[i];
+    if (c === ',') {
+      if (cur.length) groups.push(cur);
+      cur = []; combinator = ' '; i++;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      if (cur.length) combinator = ' ';
+      // 吞掉空白并检测 > + ~
+      while (i < n && /\s/.test(sel[i])) i++;
+      if (i < n && (sel[i] === '>' || sel[i] === '+' || sel[i] === '~')) {
+        combinator = sel[i]; i++;
+        while (i < n && /\s/.test(sel[i])) i++;
+      }
+      continue;
+    }
+    if (c === '>' || c === '+' || c === '~') {
+      combinator = c; i++;
+      while (i < n && /\s/.test(sel[i])) i++;
+      continue;
+    }
+    const simple = readSimple();
+    if (simple) {
+      cur.push({ combinator: cur.length === 0 ? 'descendant-root' : combinator, simple: parseSimple(simple), raw: simple });
+      combinator = ' ';
+    } else {
+      i++;
+    }
+  }
+  if (cur.length) groups.push(cur);
+  return groups;
+}
+
+function parseSimple(s) {
+  // {tag, id, classes:[], attrs:[{name,op,value}], pseudos:[{name,arg}]}
+  const out = { tag: null, id: null, classes: [], attrs: [], pseudos: [] };
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    if (c === '*') { i++; continue; }
+    if (c === '#') {
+      const m = /^#([\w-]+)/.exec(s.slice(i));
+      out.id = m[1]; i += m[0].length;
+    } else if (c === '.') {
+      const m = /^\.([\w-]+)/.exec(s.slice(i));
+      out.classes.push(m[1]); i += m[0].length;
+    } else if (c === '[') {
+      const end = s.indexOf(']', i);
+      const body = s.slice(i + 1, end);
+      const m = /^([\w-]+)(?:([*^$|~]?=)["']?(.*?)["']?)?$/.exec(body);
+      if (m) out.attrs.push({ name: m[1].toLowerCase(), op: m[2] || null, value: m[3] });
+      i = end + 1;
+    } else if (c === ':') {
+      const m = /^:([\w-]+)(?:\((.*)\))?$/.exec(s.slice(i)) || /^:([\w-]+)/.exec(s.slice(i));
+      out.pseudos.push({ name: m[1].toLowerCase(), arg: m[2] });
+      i += m[0].length;
+    } else {
+      const m = /^([\w-]+)/.exec(s.slice(i));
+      if (m) { out.tag = m[1].toLowerCase(); i += m[0].length; }
+      else i++;
+    }
+  }
+  return out;
+}
+
+function matchesSimple(el, spec) {
+  if (spec.tag && spec.tag !== '*' && el.tagName !== spec.tag) return false;
+  if (spec.id && el.attrs.id !== spec.id) return false;
+  for (const cls of spec.classes) {
+    const cn = (el.attrs.class || '').split(/\s+/);
+    if (!cn.includes(cls)) return false;
+  }
+  for (const a of spec.attrs) {
+    const v = el.attrs[a.name];
+    if (v === undefined) return false;
+    if (a.op === '=') { if (v !== a.value) return false; }
+    else if (a.op === '^=') { if (!v.startsWith(a.value)) return false; }
+    else if (a.op === '$=') { if (!v.endsWith(a.value)) return false; }
+    else if (a.op === '*=') { if (!v.includes(a.value)) return false; }
+    else if (a.op === '~=') { if (!v.split(/\s+/).includes(a.value)) return false; }
+    else if (a.op === '|=') { if (v !== a.value && !v.startsWith(a.value + '-')) return false; }
+  }
+  for (const ps of spec.pseudos) {
+    const name = ps.name;
+    const parent = el.parent;
+    if (name === 'first-child') {
+      if (!parent || parent.children.filter(x => x.type === 'element')[0] !== el) return false;
+    } else if (name === 'last-child') {
+      if (!parent) return false;
+      const elems = parent.children.filter(x => x.type === 'element');
+      if (elems[elems.length - 1] !== el) return false;
+    } else if (name === 'nth-child') {
+      if (!parent) return false;
+      const elems = parent.children.filter(x => x.type === 'element');
+      const idx = elems.indexOf(el);
+      const arg = (ps.arg || '').trim();
+      if (/^\d+$/.test(arg)) { if (idx + 1 !== parseInt(arg, 10)) return false; }
+      else if (arg === 'odd') { if (idx % 2 !== 0) return false; }
+      else if (arg === 'even') { if (idx % 2 !== 1) return false; }
+      else {
+        const m = /^([+-]?\d*)n([+-]\d+)?$/.exec(arg.replace(/\s+/g, ''));
+        if (m) {
+          const a = m[1] === '' || m[1] === '+' ? 1 : m[1] === '-' ? -1 : parseInt(m[1], 10);
+          const b = m[2] ? parseInt(m[2], 10) : 0;
+          const k = idx + 1 - b;
+          if (a === 0) { if (k !== 0) return false; }
+          else if (k % a !== 0 || k / a < 0) return false;
+        }
+      }
+    } else if (name === 'first-of-type') {
+      if (!parent) return false;
+      const same = parent.children.filter(x => x.type === 'element' && x.tagName === el.tagName);
+      if (same[0] !== el) return false;
+    } else if (name === 'last-of-type') {
+      if (!parent) return false;
+      const same = parent.children.filter(x => x.type === 'element' && x.tagName === el.tagName);
+      if (same[same.length - 1] !== el) return false;
+    } else if (name === 'empty') {
+      if (el.children.some(x => x.type === 'element' || (x.type === 'text' && x.text.trim()))) return false;
+    } else if (name === 'contains' || name === 'containsown') {
+      const t = (ps.arg || '').replace(/^["']|["']$/g, '');
+      const text = name === 'contains' ? elementText(el) : ownText(el);
+      if (!text.toLowerCase().includes(t.toLowerCase())) return false;
+    } else if (name === 'matches') {
+      const re = new RegExp(ps.arg.replace(/^["']|["']$/g, ''), 'i');
+      if (!re.test(elementText(el))) return false;
+    } else if (name === 'not') {
+      const inner = parseSimple(ps.arg.replace(/^["']|["']$/g, ''));
+      if (matchesSimple(el, inner)) return false;
+    } else if (name === 'has') {
+      const inner = ps.arg.replace(/^["']|["']$/g, '');
+      if (selectFrom(el, inner).length === 0) return false;
+    } else if (name === 'eq') {
+      // 需要上下文（在 selectFrom 中处理）
+    } else if (name === 'gt' || name === 'lt') {
+      // 需要上下文
+    } else if (name === 'root') {
+      if (el.parent && el.parent.tagName !== '#document') return false;
+    }
+  }
+  return true;
+}
+
+function matchCombinator(el, chain, idx) {
+  // chain[idx] 是 {combinator, simple}；el 需匹配 simple spec，且按 combinator 向左匹配
+  const spec = chain[idx].simple;
+  if (!matchesSimple(el, spec)) return false;
+  if (idx === 0) return true;
+  const comb = chain[idx].combinator;
+  const prev = chain[idx - 1];
+  if (comb === ' ') { // descendant
+    const prevSpec = prev.simple;
+    let anc = el.parent;
+    while (anc && anc.tagName !== '#document') {
+      if (matchesSimple(anc, prevSpec) && matchCombinator(anc, chain, idx - 1)) return true;
+      anc = anc.parent;
+    }
+    return false;
+  }
+  if (comb === '>' ) {
+    const anc = el.parent;
+    if (anc && anc.tagName !== '#document') return matchCombinator(anc, chain, idx - 1);
+    return false;
+  }
+  if (comb === '+' || comb === '~') {
+    if (!el.parent) return false;
+    const elems = el.parent.children.filter(x => x.type === 'element');
+    const pos = elems.indexOf(el);
+    const prevSpec = prev.simple;
+    if (comb === '+') {
+      const prevEl = elems[pos - 1];
+      return prevEl && matchesSimple(prevEl, prevSpec) && matchCombinator(prevEl, chain, idx - 1);
+    }
+    for (let k = pos - 1; k >= 0; k--) {
+      if (matchesSimple(elems[k], prevSpec) && matchCombinator(elems[k], chain, idx - 1)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+function collectDescendants(root, out) {
+  for (const c of root.children) {
+    if (c.type === 'element') {
+      out.push(c);
+      collectDescendants(c, out);
+    }
+  }
+}
+
+function selectFrom(scope, query) {
+  const groups = tokenizeSelector(query);
+  const results = [];
+  const seen = new Set();
+  const all = [];
+  collectDescendants(scope, all);
+  for (const chain of groups) {
+    for (const el of all) {
+      if (matchCombinator(el, chain, chain.length - 1)) {
+        if (!seen.has(el)) { seen.add(el); results.push(el); }
+      }
+    }
+  }
+  // 文档序排序
+  results.sort((a, b) => all.indexOf(a) - all.indexOf(b));
+  // 处理 :eq/:gt/:lt（上下文伪类，按结果序号）
+  const lastGroup = groups[0]; // 简化：仅支持单组中的位置伪类
+  const posSpec = lastGroup[lastGroup.length - 1];
+  const ps = posSpec && posSpec.simple.pseudos && posSpec.simple.pseudos.find(p => ['eq','gt','lt'].includes(p.name));
+  if (ps) {
+    const idx = parseInt(ps.arg, 10);
+    if (ps.name === 'eq') return [results[idx]].filter(Boolean);
+    if (ps.name === 'gt') return results.slice(idx + 1);
+    if (ps.name === 'lt') return results.slice(0, idx);
+  }
+  return results;
+}
+
+// jsoup 风格包装
+class Elements {
+  constructor(list) { this.list = list || []; }
+  get size() { return this.list.length; }
+  select(q) { return new Elements(this.list.flatMap(e => selectFrom(e, q))); }
+  first() { return this.list[0] || null; }
+  last() { return this.list[this.list.length - 1] || null; }
+  get(i) { return this.list[i] || null; }
+  text() { return this.list.map(elementText).join(' ').replace(/\s+/g, ' ').trim(); }
+  attr(k) { return this.list.length ? (this.list[0].attrs[k] ?? '') : ''; }
+  each(fn) { this.list.forEach(fn); }
+  isEmpty() { return this.list.length === 0; }
+}
+
+function wrap(node) {
+  // 返回带便捷方法的对象
+  return {
+    node,
+    get tagName() { return node.tagName; },
+    attrs: node.attrs,
+    children() {
+      return new Elements(node.children.filter(c => c.type === 'element'));
+    },
+    childNodes() { return node.children.map(wrap); },
+    select(q) { return new Elements(selectFrom(node, q)); },
+    selectFirst(q) { return wrapOrNull(selectFrom(node, q)[0] || null); },
+    text() { return elementText(node); },
+    ownText() { return ownText(node); },
+    attr(k) { return node.attrs[k] ?? ''; },
+    hasAttr(k) { return node.attrs[k] !== undefined; },
+    hasClass(c) { return (node.attrs.class || '').split(/\s+/).includes(c); },
+    className() { return node.attrs.class || ''; },
+    id() { return node.attrs.id || ''; },
+    html() { return innerHtml(node); },
+    outerHtml() { return outerHtml(node); },
+    parent() { return node.parent ? wrap(node.parent) : null; },
+    nextElementSibling() {
+      const sib = node.parent ? node.parent.children.filter(c => c.type === 'element') : [];
+      return wrapOrNull(sib[sib.indexOf(node) + 1] || null);
+    },
+    previousElementSibling() {
+      const sib = node.parent ? node.parent.children.filter(c => c.type === 'element') : [];
+      return wrapOrNull(sib[sib.indexOf(node) - 1] || null);
+    },
+    baseUrl: node.baseUrl,
+    absUrl(k) { return resolveUrl(node.baseUrl, node.attrs[k] || ''); },
+  };
+}
+
+function wrapOrNull(n) { return n ? wrap(n) : null; }
+
+function parseDocument(html, baseUrl) {
+  return wrap(parseHtml(html, baseUrl));
+}
+
+module.exports = { parseHtml, parseDocument, Elements, elementText, ownText, resolveUrl, wrap, selectFrom, innerHtml, outerHtml };
+
+
+});
+__define('runtime', function (module, exports, require) {
+
+// Aidoku 源运行时（JS 宿主实现）——对齐 AidokuRunner.swift 的协议
+// 用法：const rt = await makeRuntime(wasmBytes, {net: httpSync, defaults: kvStore})
+'use strict';
+
+const PC = require('./postcard');
+const { parseDocument, resolveUrl } = require('./html');
+
+const ERRORS = {
+  '-2': 'unimplemented',
+  '-3': 'networkError',
+  '-4': 'htmlError',
+  '-5': 'jsError',
+  '-6': 'canvasError',
+  '-7': 'utf8Error',
+  '-8': 'jsonParseError',
+  '-9': 'deserializeError',
+};
+
+function makeRuntime(wasmBytes, host) {
+  // host: { net(url, opts) -> {status, headers:Map, body:Buffer}, defaults: Map, print(str) }
+  const store = { storage: new Map(), pointer: 1 };
+
+  function storeItem(item) {
+    const d = store.pointer++;
+    store.storage.set(d, item);
+    return d;
+  }
+
+  function storeEncodedBytes(bytes) { return storeItem(bytes); }
+
+  function fetchStore(d) { return store.storage.get(d); }
+
+  function setStore(d, item) { store.storage.set(d, item); }
+
+  function removeStore(d) {
+    store.storage.delete(d);
+    if (store.storage.size === 0) store.pointer = 1;
+  }
+
+  let instance = null;
+  let mem = null;
+
+  const memory = () => instance.exports.memory;
+
+  function memView() { return new DataView(memory().buffer); }
+
+  function memBytes() { return new Uint8Array(memory().buffer); }
+
+  function readString(offset, length) {
+    return Buffer.from(memBytes().slice(offset, offset + length)).toString('utf8');
+  }
+
+  function readData(offset, length) {
+    return Buffer.from(memBytes().slice(offset, offset + length));
+  }
+
+  function writeBytes(offset, bytes) {
+    new Uint8Array(memory().buffer, offset, bytes.length).set(bytes);
+  }
+
+  function writeI32(offset, value) {
+    memView().setInt32(offset, value, true);
+  }
+
+  const print = (s) => { if (host.print) host.print(s); else console.log('[aidoku]', s); };
+
+  // ---------------- env ----------------
+  const env = {
+    abort() { /* 与 AidokuRunner 一致：空实现 */ },
+    print(offset, length) {
+      try { print(readString(offset, length)); } catch (e) {}
+    },
+    sleep(seconds) {
+      // 同步阻塞（node 验证环境）；App 端空实现
+      if (host.sleep) host.sleep(seconds * 1000);
+    },
+    send_partial_result(valuePointer) {
+      // 增量结果（home）；验证环境忽略
+      try {
+        const mv = memView();
+        const p = valuePointer >>> 0;
+        const length = mv.getUint32(p, true);
+        const data = readData(p + 8, length + 8);
+        if (host.onPartialResult) host.onPartialResult(data);
+      } catch (e) {}
+    },
+  };
+
+  // ---------------- std ----------------
+  const std = {
+    destroy(descriptor) { removeStore(descriptor); },
+    buffer_len(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const bytes = item instanceof Buffer ? item : Buffer.from(String(item), 'utf8');
+      return bytes.length;
+    },
+    read_buffer(descriptor, buffer, size) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const bytes = item instanceof Buffer ? item : Buffer.from(String(item), 'utf8');
+      if (size > bytes.length) return -2;
+      writeBytes(buffer, bytes.slice(0, size));
+      return 0;
+    },
+    current_date() { return Date.now() / 1000; },
+    utc_offset() { return 0; },
+    parse_date(stringPtr, stringLength, formatPtr, formatLength, localePtr, localeLength, tzPtr, tzLength) {
+      // 简化：常见格式解析交给 Date.parse / 手工；验证版先支持 RFC 与时间戳
+      try {
+        const s = readString(stringPtr, stringLength);
+        const t = Date.parse(s);
+        if (!Number.isNaN(t)) return t / 1000;
+        return -5;
+      } catch (e) { return -5; }
+    },
+  };
+
+  // ---------------- net ----------------
+  function makeRequest(method) {
+    return { method, url: null, headers: new Map(), body: null, timeout: null, response: null, responseData: null };
+  }
+
+  const METHODS = ['GET', 'OPTIONS', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  // AidokuRunner NetRequest.Method rawValue 顺序（GET=0..）——与 aidoku-rs 的 HttpMethod 一致
+  const METHOD_ORDER = ['GET', 'OPTIONS', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+  const net = {
+    init(method) {
+      const m = METHOD_ORDER[method] || 'GET';
+      return storeItem(makeRequest(m));
+    },
+    set_url(descriptor, value, length) {
+      const req = fetchStore(descriptor);
+      if (!req || req.method === undefined) return -1;
+      try { req.url = readString(value, length); return 0; } catch (e) { return -2; }
+    },
+    set_header(descriptor, key, keyLength, value, valueLength) {
+      const req = fetchStore(descriptor);
+      if (!req) return -1;
+      try {
+        req.headers.set(readString(key, keyLength), readString(value, valueLength));
+        return 0;
+      } catch (e) { return -2; }
+    },
+    set_body(descriptor, value, length) {
+      const req = fetchStore(descriptor);
+      if (!req) return -1;
+      try { req.body = readData(value, length); return 0; } catch (e) { return -2; }
+    },
+    set_timeout(descriptor, value) {
+      const req = fetchStore(descriptor);
+      if (!req) return -1;
+      req.timeout = value;
+      return 0;
+    },
+    send(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || req.method === undefined) return -1;
+      if (!req.url) return -9;
+      try {
+        const r = host.net(req.url, {
+          method: req.method,
+          headers: req.headers,
+          body: req.body,
+          timeout: req.timeout,
+        });
+        req.response = r;
+        req.responseData = r.body;
+        setStore(descriptor, req);
+        return r.status >= 1 ? 0 : -10;
+      } catch (e) {
+        print('net error: ' + e.message);
+        return -10;
+      }
+    },
+    send_all(descriptors, length) {
+      const mv = memView();
+      const ids = [];
+      for (let i = 0; i < length; i++) ids.push(mv.getInt32(descriptors + i * 4, true));
+      const errors = new Array(length).fill(0);
+      ids.forEach((id, i) => {
+        const req = fetchStore(id);
+        if (!req || req.method === undefined) { errors[i] = -1; return; }
+        if (!req.url) { errors[i] = -9; return; }
+        try {
+          const r = host.net(req.url, { method: req.method, headers: req.headers, body: req.body, timeout: req.timeout });
+          req.response = r;
+          req.responseData = r.body;
+          setStore(id, req);
+        } catch (e) { errors[i] = -10; }
+      });
+      for (let i = 0; i < length; i++) mv.setInt32(descriptors + i * 4, errors[i], true);
+      return errors.every((x) => x === 0) ? 0 : -10;
+    },
+    data_len(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.responseData) return -7;
+      return req.responseData.length;
+    },
+    read_data(descriptor, buffer, size) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.responseData) return -7;
+      if (size > req.responseData.length) return -6;
+      writeBytes(buffer, req.responseData.slice(0, size));
+      return 0;
+    },
+    get_image(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.responseData) return -7;
+      return storeItem(req.responseData);
+    },
+    get_status_code(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.response) return -8;
+      return req.response.status;
+    },
+    get_url(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.response) return -9;
+      return storeItem(req.response.url || req.url || '');
+    },
+    get_header(descriptor, key, keyLength) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.response) return -8;
+      const v = req.response.headers.get ? req.response.headers.get(readString(key, keyLength))
+        : req.response.headers.get(readString(key, keyLength));
+      if (v === undefined || v === null) return -7;
+      return storeItem(v);
+    },
+    html(descriptor) {
+      const req = fetchStore(descriptor);
+      if (!req || !req.responseData) return -7;
+      let htmlText = req.responseData.toString('utf8');
+      if (!htmlText) htmlText = req.responseData.toString('latin1');
+      const doc = H.parseHtml(htmlText, req.response && req.response.url ? req.response.url : req.url);
+      doc.baseUrl = req.response && req.response.url ? req.response.url : req.url;
+      return storeItem(doc);
+    },
+    set_rate_limit() { /* 忽略 */ },
+  };
+
+  // ---------------- html ----------------
+  // DOM 句柄统一存「原始 node」（或 node 数组）
+  const H = require('./html');
+  function nodeOf(item) { return item; }
+
+  const htmlImports = {
+    parse(htmlPtr, htmlLength, baseUrlPtr, baseUrlLength) {
+      try {
+        const text = readString(htmlPtr, htmlLength);
+        const baseUrl = baseUrlLength > 0 ? readString(baseUrlPtr, baseUrlLength) : null;
+        return storeItem(H.parseHtml(text, baseUrl));
+      } catch (e) { return -3; }
+    },
+    parse_fragment(htmlPtr, htmlLength, baseUrlPtr, baseUrlLength) {
+      try {
+        const text = readString(htmlPtr, htmlLength);
+        const baseUrl = baseUrlLength > 0 ? readString(baseUrlPtr, baseUrlLength) : null;
+        return storeItem(H.parseHtml(text, baseUrl));
+      } catch (e) { return -3; }
+    },
+    escape(textPtr, textLength) {
+      return storeItem(readString(textPtr, textLength).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    },
+    unescape(textPtr, textLength) {
+      return storeItem(readString(textPtr, textLength)
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&'));
+    },
+    kind(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      if (Array.isArray(item)) return 6;
+      if (item.tagName === '#document') return 7;
+      if (item.type === 'element') return 5;
+      if (item.type === 'text') return 2;
+      if (item.type === 'comment') return 4;
+      if (item.type === 'data') return 3;
+      return 1;
+    },
+    child_nodes(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.children || []);
+    },
+    has_attr(descriptor, attrPtr, attrLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.attrs === undefined) return -1;
+      return item.attrs[readString(attrPtr, attrLength)] !== undefined ? 1 : 0;
+    },
+    set_attr(descriptor, attrPtr, attrLength, valPtr, valLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.attrs === undefined) return -1;
+      const k = readString(attrPtr, attrLength);
+      const v = readString(valPtr, valLength);
+      if (v === '') delete item.attrs[k]; else item.attrs[k] = v;
+      return 0;
+    },
+    remove_attr(descriptor, attrPtr, attrLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.attrs === undefined) return -1;
+      delete item.attrs[readString(attrPtr, attrLength)];
+      return 0;
+    },
+    set_text(descriptor, textPtr, textLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.type !== 'element') return -1;
+      item.children = [{ type: 'text', text: readString(textPtr, textLength), parent: item }];
+      return 0;
+    },
+    set_html(descriptor, textPtr, textLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.type !== 'element') return -1;
+      const inner = H.parseHtml(readString(textPtr, textLength), item.baseUrl);
+      inner.children.forEach((c) => { c.parent = item; });
+      item.children = inner.children;
+      return 0;
+    },
+    prepend(descriptor, textPtr, textLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.type !== 'element') return -1;
+      const inner = H.parseHtml(readString(textPtr, textLength), item.baseUrl);
+      inner.children.forEach((c) => { c.parent = item; });
+      item.children = inner.children.concat(item.children);
+      return 0;
+    },
+    append(descriptor, textPtr, textLength) {
+      const item = fetchStore(descriptor);
+      if (!item || item.type !== 'element') return -1;
+      const inner = H.parseHtml(readString(textPtr, textLength), item.baseUrl);
+      inner.children.forEach((c) => { c.parent = item; });
+      item.children = item.children.concat(inner.children);
+      return 0;
+    },
+    children(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.children ? item.children.filter((c) => c.type === 'element') : []);
+    },
+    base_uri(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.baseUrl || '');
+    },
+    own_text(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(H.ownText(item));
+    },
+    data(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      if (item.type === 'data' || item.type === 'comment') return storeItem(item.text);
+      const d = (item.children || []).find((c) => c.type === 'data' || c.type === 'text');
+      return storeItem(d ? d.text : '');
+    },
+    id(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.attrs.id || '');
+    },
+    tag_name(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.tagName);
+    },
+    class_name(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return storeItem(item.attrs.class || '');
+    },
+    has_class(descriptor, classPtr, classLength) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      return (item.attrs.class || '').split(/\s+/).includes(readString(classPtr, classLength)) ? 1 : 0;
+    },
+    add_class(descriptor, classPtr, classLength) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      const cls = (item.attrs.class || '').split(/\s+/).filter(Boolean);
+      cls.push(readString(classPtr, classLength));
+      item.attrs.class = cls.join(' ');
+      return 0;
+    },
+    remove_class(descriptor, classPtr, classLength) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      const c = readString(classPtr, classLength);
+      item.attrs.class = (item.attrs.class || '').split(/\s+/).filter((x) => x !== c).join(' ');
+      return 0;
+    },
+    first(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const list = Array.isArray(item) ? item : null;
+      if (!list || list.length === 0) return -5;
+      return storeItem(list[0]);
+    },
+    last(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const list = Array.isArray(item) ? item : null;
+      if (!list || list.length === 0) return -5;
+      return storeItem(list[list.length - 1]);
+    },
+    get(descriptor, index) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const list = Array.isArray(item) ? item : null;
+      if (!list || index < 0 || index >= list.length) return -5;
+      return storeItem(list[index]);
+    },
+    size(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      if (Array.isArray(item)) return item.length;
+      return 0;
+    },
+    parent(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item) return -1;
+      if (!item.parent) return -5;
+      return storeItem(item.parent);
+    },
+    siblings(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item || !item.parent) return -1;
+      return storeItem(item.parent.children.filter((c) => c.type === 'element' && c !== item));
+    },
+    next(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item || !item.parent) return -1;
+      const elems = item.parent.children.filter((c) => c.type === 'element');
+      const next = elems[elems.indexOf(item) + 1];
+      return next ? storeItem(next) : -5;
+    },
+    previous(descriptor) {
+      const item = fetchStore(descriptor);
+      if (!item || !item.parent) return -1;
+      const elems = item.parent.children.filter((c) => c.type === 'element');
+      const prev = elems[elems.indexOf(item) - 1];
+      return prev ? storeItem(prev) : -5;
+    },
+    attr(descriptor, key, keyLength) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const k = readString(key, keyLength);
+      if (Array.isArray(item)) {
+        if (item.length === 0) return -5;
+        const v = item[0].attrs[k];
+        return v !== undefined ? storeItem(v) : -5;
+      }
+      const v = item.attrs[k];
+      return v !== undefined ? storeItem(v) : -5;
+    },
+    outer_html(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      if (Array.isArray(item)) return storeItem(item.map((x) => H.outerHtml(x)).join('\n'));
+      return storeItem(H.outerHtml(item));
+    },
+    remove(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const list = Array.isArray(item) ? item : [item];
+      for (const n of list) {
+        if (n.parent) {
+          const idx = n.parent.children.indexOf(n);
+          if (idx >= 0) n.parent.children.splice(idx, 1);
+        }
+      }
+      return 0;
+    },
+    select(descriptor, query, queryLength) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      const q = readString(query, queryLength);
+      if (host.debug) print('select("' + q.slice(0, 60) + '") on ' + (item.tagName || '?') + (item.attrs && item.attrs.class ? '.' + item.attrs.class : ''));
+      try {
+        if (Array.isArray(item)) {
+          const all = [];
+          for (const n of item) all.push(...H.selectFrom(n, q));
+          return storeItem(all);
+        }
+        return storeItem(H.selectFrom(item, q));
+      } catch (e) {
+        print('select error: ' + e.message + '\n' + e.stack.split('\n').slice(0, 5).join('\n'));
+        return -4;
+      }
+    },
+    select_first(descriptor, query, queryLength) {
+      const sel = htmlImports.select(descriptor, query, queryLength);
+      if (sel < 0) return sel;
+      const list = fetchStore(sel);
+      removeStore(sel);
+      if (!list || list.length === 0) return -5;
+      return storeItem(list[0]);
+    },
+    text(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      if (Array.isArray(item)) {
+        return storeItem(item.map((x) => H.elementText(x)).join(' ').replace(/\s+/g, ' ').trim());
+      }
+      if (item.type === 'text') return storeItem(item.text.trim());
+      return storeItem(H.elementText(item));
+    },
+    untrimmed_text(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      function raw(n) {
+        let out = '';
+        const walk = (x) => { if (x.type === 'text') out += x.text; else if (x.type === 'element') x.children.forEach(walk); };
+        n.children.forEach(walk);
+        return out;
+      }
+      if (Array.isArray(item)) return storeItem(item.map(raw).join(' '));
+      if (item.type === 'text') return storeItem(item.text);
+      return storeItem(raw(item));
+    },
+    html(descriptor) {
+      const item = fetchStore(descriptor);
+      if (item === undefined) return -1;
+      if (Array.isArray(item)) return storeItem(item.map((x) => H.innerHtml(x)).join('\n'));
+      return storeItem(H.innerHtml(item));
+    },
+  };
+
+  // ---------------- defaults ----------------
+  const defaults = {
+    get(keyPtr, length) {
+      const key = readString(keyPtr, length);
+      const v = host.defaults.get(key);
+      if (v === undefined || v === null) return -2;
+      const e = new PC.Encoder();
+      if (typeof v === 'boolean') e.bool(v);
+      else if (typeof v === 'number' && Number.isInteger(v)) e.i32(v);
+      else if (typeof v === 'number') e.f32(v);
+      else if (typeof v === 'string') e.string(v);
+      else if (Array.isArray(v)) e.seq(v, (x) => e.string(x));
+      else return -2;
+      return storeItem(e.data());
+    },
+    set(keyPtr, length, valueKind, valuePointer) {
+      try {
+        const key = readString(keyPtr, length);
+        const mv = memView();
+        const p = valuePointer >>> 0;
+        const len = mv.getUint32(p, true);
+        const data = readData(p + 8, len - 8);
+        let value = null;
+        const d = new PC.Decoder(data);
+        switch (valueKind) {
+          case 0: value = data; break;          // data
+          case 1: value = d.bool(); break;      // bool
+          case 2: value = d.i32(); break;       // int
+          case 3: value = d.f32(); break;       // float
+          case 4: value = d.string(); break;    // string
+          case 5: {                             // stringArray
+            const n = d.seq(); value = [];
+            for (let i = 0; i < n; i++) value.push(d.string());
+            break;
+          }
+          case 6: value = null; break;          // null
+          default: return -2;
+        }
+        host.defaults.set(key, value);
+        return 0;
+      } catch (e) { return -4; }
+    },
+  };
+
+  // ---------------- 链接 imports ----------------
+  const imports = { env, std, net, html: htmlImports, defaults, js: {}, canvas: {} };
+  // 源可能还 import js/canvas —— 未实现的给抛错 stub
+  const mod = new WebAssembly.Module(wasmBytes);
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (!imports[imp.module]) imports[imp.module] = {};
+    if (!imports[imp.module][imp.name]) {
+      imports[imp.module][imp.name] = () => { throw new Error('unimplemented import ' + imp.module + '.' + imp.name); };
+    }
+  }
+
+  instance = new WebAssembly.Instance(mod, imports);
+  mem = instance.exports.memory;
+
+  // start
+  if (instance.exports.start) instance.exports.start();
+
+  // ---------------- Runner API ----------------
+
+  function handleResult(result) {
+    if (result < 0) {
+      const known = ERRORS[String(result)];
+      throw new Error(known ? 'source error: ' + known : 'source error: missingResult(' + result + ')');
+    }
+    const pointer = result >>> 0;
+    const mv = memView();
+    const length = mv.getUint32(pointer, true);
+    if (length === 0xffffffff) {
+      const stringLength = mv.getUint32(pointer + 8, true) - 12;
+      const message = readString(pointer + 12, stringLength);
+      instance.exports.free_result(result);
+      throw new Error('source message: ' + message);
+    }
+    const data = readData(pointer + 8, length - 8);
+    instance.exports.free_result(result);
+    return data;
+  }
+
+  function call(name, ...args) {
+    const fn = instance.exports[name];
+    if (!fn) throw new Error('unimplemented: ' + name);
+    return handleResult(fn(...args));
+  }
+
+  return {
+    exports: instance.exports,
+    getBaseUrl() {
+      if (!instance.exports.get_base_url) return null;
+      return PC.Decoder ? new PC.Decoder(call('get_base_url')).string() : null;
+    },
+    getSearchMangaList(query, page, filters) {
+      const qh = storeItem(Buffer.from(query || '', 'utf8'));
+      const e = new PC.Encoder();
+      PC.encFilterValues(e, filters || []);
+      const fh = storeItem(e.data());
+      const d = new PC.Decoder(call('get_search_manga_list', qh, page, fh));
+      removeStore(qh); removeStore(fh);
+      return PC.decMangaPageResult(d);
+    },
+    getMangaList(listing, page) {
+      const e = new PC.Encoder();
+      PC.encListing(e, listing);
+      const lh = storeItem(e.data());
+      const d = new PC.Decoder(call('get_manga_list', lh, page));
+      removeStore(lh);
+      return PC.decMangaPageResult(d);
+    },
+    getMangaUpdate(manga, needsDetails, needsChapters) {
+      const e = new PC.Encoder();
+      PC.encManga(e, manga);
+      const mh = storeItem(e.data());
+      const d = new PC.Decoder(call('get_manga_update', mh, needsDetails ? 1 : 0, needsChapters ? 1 : 0));
+      removeStore(mh);
+      return PC.decManga(d);
+    },
+    getPageList(manga, chapter) {
+      const e1 = new PC.Encoder(); PC.encManga(e1, { ...manga, chapters: null });
+      const mh = storeItem(e1.data());
+      const e2 = new PC.Encoder(); PC.encChapter(e2, chapter);
+      const ch = storeItem(e2.data());
+      const d = new PC.Decoder(call('get_page_list', mh, ch));
+      removeStore(mh); removeStore(ch);
+      return PC.decPageList(d);
+    },
+    getHome() {
+      if (!instance.exports.get_home) throw new Error('unimplemented: get_home');
+      const d = new PC.Decoder(call('get_home'));
+      return d; // Home 结构复杂，验证阶段返回原始 Decoder
+    },
+    getFilters() {
+      if (!instance.exports.get_filters) return [];
+      return PC.decFilterList(new PC.Decoder(call('get_filters')));
+    },
+    getListings() {
+      if (!instance.exports.get_listings) return [];
+      return PC.decListingList(new PC.Decoder(call('get_listings')));
+    },
+    getImageRequest(url, context) {
+      if (!instance.exports.get_image_request) return null;
+      const uh = storeItem(Buffer.from(url, 'utf8'));
+      let ch = -1;
+      if (context) {
+        const e = new PC.Encoder();
+        // PageContext = HashMap<String,String>
+        const entries = Object.entries(context);
+        e.varint(entries.length);
+        for (const [k, v] of entries) { e.string(k); e.string(v); }
+        ch = storeItem(e.data());
+      }
+      const d = new PC.Decoder(call('get_image_request', uh, ch));
+      removeStore(uh); if (ch >= 0) removeStore(ch);
+      // 返回 NetRequest postcard：url?(String)+headers(HashMap)
+      const urlStr = d.opt() ? d.string() : null;
+      const headers = {};
+      const n = d.map();
+      for (let i = 0; i < n; i++) headers[d.string()] = d.string();
+      return { url: urlStr, headers };
+    },
+  };
+}
+
+module.exports = { makeRuntime };
+
+
+});
+return { makeRuntime: __mods['runtime'].exports.makeRuntime, readZip: __mods['zip'].exports.readZip, Buffer: __Buffer, b64Decode: __b64Decode, b64Encode: __b64Encode };
+})();
 // ===== 源 =====
 var __SOURCE_CODE = {};
 __SOURCE_CODE["jm"] = "class JM extends ComicSource {\n    // Note: The fields which are marked as [Optional] should be removed if not used\n\n    // name of the source\n    name = \"\u7981\u6f2b\u5929\u5802\"\n\n    // unique id of the source\n    key = \"jm\"\n\n    version = \"2.0.0\"\n\n    minAppVersion = \"4.9.3\"\n\n    static jmVersion = \"2.0.16\"\n\n    static jmPkgName = \"com.example.app\"\n\n    // update url\n    url = \"https://raw.githubusercontent.com/ccbkv/pica_configs/refs/heads/master/jm.js\"\n\n    idMatcher = '^(\\\\d+|jm\\\\d+)$'\n\n    dailyCheckInInProgress = false\n\n    static fallbackServers = [\n        \"www.cdngwc.club\",\n        \"www.cdngwc.net\",\n        \"www.cdnutc.cc\",\n        \"www.cdnbtd.cc\",\n        \"www.cdnhjk.net\",\n        \"www.cdngwc.cc\",\n        \"www.cdnutc.me\",\n    ];\n\n    /** \u672c\u6b21\u8fd0\u884c\u91cc\u5b9e\u6d4b\u53ef\u7528\u7684\u57df\u540d\u4e0b\u6807 */\n    static activeIdx = null\n\n    // \u5185\u7f6e\u4e00\u4efd\u57df\u540d\uff0c\u5237\u65b0\u5931\u8d25/\u8fd8\u6ca1\u5237\u65b0\u5b8c\u65f6 baseUrl \u4e5f\u662f\u5408\u6cd5\u7684\u3002\n    // \u4ee5\u524d\u8fd9\u91cc\u6ca1\u6709\u521d\u503c\uff0c\u6784\u9020\u51fd\u6570\u4e00\u53d6 baseUrl \u5c31\u662f apiDomains[NaN] \u2192 \u76f4\u63a5\u629b\u5f02\u5e38\u3002\n    static apiDomains = [\n        \"www.cdngwc.club\",\n        \"www.cdngwc.net\",\n        \"www.cdnutc.cc\",\n        \"www.cdnbtd.cc\",\n        \"www.cdnhjk.net\",\n        \"www.cdngwc.cc\",\n        \"www.cdnutc.me\",\n    ]\n\n    static imageUrl = \"https://cdn-msp.jmapinodeudzn.net\"\n\n    // cache parsed comment replies, format: comicId -> { commentId: [Comment] }\n    static commentReplies = {}\n\n    static ua = \"Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36\"\n\n    get ua() {\n        return JM.ua;\n    }\n\n    get ui() {\n        if (sendMessage({ method: \"jm_ui\", key: this.key, function: \"supported\" }) !== true) {\n            return UI\n        }\n        return {\n            showMessage: message => sendMessage({\n                method: \"jm_ui\", key: this.key, function: \"showMessage\", message\n            }),\n            showDialog: async (title, content, actions) => {\n                const index = await sendMessage({\n                    method: \"jm_ui\", key: this.key, function: \"showDialog\",\n                    title, content, actions: actions.map(action => action.text)\n                })\n                if (Number.isInteger(index) && index >= 0 && index < actions.length) {\n                    await actions[index].callback()\n                }\n            }\n        }\n    }\n\n    get baseUrl() {\n        if (JM.activeIdx != null && JM.apiDomains[JM.activeIdx]) {\n            return `https://${JM.apiDomains[JM.activeIdx]}`\n        }\n        let index = parseInt(this.loadSetting('apiDomain')) - 1\n        if (!(index >= 0 && index < JM.apiDomains.length)) index = 0\n        return `https://${JM.apiDomains[index]}`\n    }\n\n    /**\n     * \u6362\u7740\u57df\u540d\u91cd\u8bd5\u3002\n     *\n     * \u7ad9\u70b9\u4f1a\u968f\u65f6\u4e0b\u7ebf\u67d0\u6761\u7ebf\u8def\uff08\u65e7\u7684 www.cdntwice.org \u73b0\u5728\u76f4\u63a5\u662f\u300c\u57df\u540d\u51fa\u552e\u300d\u9875\uff09\uff0c\n     * \u7528\u6237\u8bbe\u7f6e\u91cc\u5b58\u7684\u53c8\u662f\u56fa\u5b9a\u4e0b\u6807\uff0c\u4e00\u6761\u6b7b\u4e86\u6574\u4e2a\u6e90\u5c31\u7528\u4e0d\u4e86\u3002\n     * 403/404/5xx/\u7f51\u7edc\u9519\u8bef\u624d\u6362\uff0c401\uff08\u6ca1\u767b\u5f55\uff09\u4e0d\u6362\u3002\n     */\n    async withDomain(url, run) {\n        const cur = JM.activeIdx != null\n            ? JM.activeIdx\n            : Math.max(0, Math.min(JM.apiDomains.length - 1, (parseInt(this.loadSetting('apiDomain')) - 1) || 0))\n        const base = `https://${JM.apiDomains[cur]}`\n        let last = null\n        for (let i = 0; i < JM.apiDomains.length; i++) {\n            const idx = (cur + i) % JM.apiDomains.length\n            const target = idx === cur ? url : url.replace(base, `https://${JM.apiDomains[idx]}`)\n            try {\n                const r = await run(target)\n                JM.activeIdx = idx\n                return r\n            } catch (e) {\n                last = e\n                const msg = String(e)\n                const retry = /Invalid Status Code: (403|404|5\\d\\d)/.test(msg)\n                    || /network|timeout|timed out|failed|econn|enotfound/i.test(msg)\n                if (!retry) throw e\n            }\n        }\n        throw last\n    }\n\n    get imageUrl() {\n        // \u56fe\u7247\u6e90\u624b\u9009\uff08\u4e0e\u5b98\u65b9 App \u7684\u300c\u7ebf\u8def\u4e0e\u56fe\u6e90\u300d\u540c\u4e00\u6279\u57df\u540d\uff09\u3002\n        // \"follow\" / \u672a\u8bbe\u7f6e = \u8ddf\u968f\u670d\u52a1\u914d\u7f6e\uff08init \u62c9\u5b98\u65b9\u7ebf\u8def\u8868\u65f6\u81ea\u52a8\u66f4\u65b0\uff09\u3002\n        let m = null\n        try { m = this.loadSetting('imgDomain') } catch (e) { }\n        if (m && /^([a-z0-9-]+\\.)+[a-z]{2,}$/i.test(m)) return 'https://' + m\n        return JM.imageUrl\n    }\n\n    overwriteApiDomains(domains) {\n        if (domains.length != 0) JM.apiDomains = domains\n    }\n\n    overwriteImgUrl(url) {\n        if (url.length != 0) JM.imageUrl = url\n    }\n\n    isNum(str) {\n        return /^\\d+$/.test(str)\n    }\n\n    get baseHeaders() {\n        return {\n            \"Accept\": \"*/*\",\n            \"Accept-Encoding\": \"gzip, deflate, br, zstd\",\n            \"Accept-Language\": \"zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7\",\n            \"Connection\": \"keep-alive\",\n            \"Origin\": \"https://localhost\",\n            \"Referer\": \"https://localhost/\",\n            \"Sec-Fetch-Dest\": \"empty\",\n            \"Sec-Fetch-Mode\": \"cors\",\n            \"Sec-Fetch-Site\": \"cross-site\",\n            \"X-Requested-With\": JM.jmPkgName,\n        }\n    }\n\n    getApiHeaders(time) {\n        if (this.loadSetting(\"dailyCheckInTask\")) {\n            this.dailyCheckIn(true).catch(error => console.error(String(error)))\n        }\n        const jmAuthKey = \"18comicAPPContent\"\n        let token = Convert.md5(Convert.encodeUtf8(`${time}${jmAuthKey}`))\n\n        return {\n            ...this.baseHeaders,\n            \"Authorization\": \"Bearer\",\n            \"Sec-Fetch-Storage-Access\": \"active\",\n            \"token\": Convert.hexEncode(token),\n            \"tokenparam\": `${time},${JM.jmVersion}`,\n            \"User-Agent\": this.ua,\n        }\n    }\n\n    getImgHeaders() {\n        return {\n            \"Accept\": \"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8\",\n            \"Accept-Encoding\": \"gzip, deflate, br, zstd\",\n            \"Accept-Language\": \"zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7\",\n            \"Connection\": \"keep-alive\",\n            \"Referer\": \"https://localhost/\",\n            \"Sec-Fetch-Dest\": \"image\",\n            \"Sec-Fetch-Mode\": \"no-cors\",\n            \"Sec-Fetch-Site\": \"cross-site\",\n            \"Sec-Fetch-Storage-Access\": \"active\",\n            \"User-Agent\": this.ua,\n            \"X-Requested-With\": JM.jmPkgName,\n        }\n    }\n\n    getCoverUrl(id) {\n        return `${this.imageUrl}/media/albums/${id}_3x4.jpg`\n    }\n\n    getImageUrl(id, imageName) {\n        return `${this.imageUrl}/media/photos/${id}/${imageName}`\n    }\n\n    getAvatarUrl(imageName) {\n        return `${this.imageUrl}/media/users/${imageName}`\n    }\n\n    async init() {\n        // \u8fd9\u4e24\u4e2a\u90fd\u662f\u300c\u987a\u624b\u66f4\u65b0\u4e00\u4e0b\u300d\u7684\u7f51\u7edc\u52a8\u4f5c\uff0c\u7edd\u5bf9\u4e0d\u80fd await\uff1a\n        // \u5b98\u65b9\u57df\u540d\u8868\u653e\u5728\u5899\u5916\u5bf9\u8c61\u5b58\u50a8\uff0c\u56fd\u5185\u62c9\u5b83\u8981\u7b49\u5230\u8d85\u65f6\uff0c\u767b\u5f55\u6309\u94ae\u4f1a\u4e00\u76f4\u8f6c\u5708\u3002\n        // \u5185\u7f6e\u57df\u540d\u5df2\u7ecf\u80fd\u7528\u4e86\uff0c\u5237\u5230\u4e86\u5c31\u66ff\u6362\uff0c\u5237\u4e0d\u5230\u5c31\u7528\u5185\u7f6e\u7684\u3002\n        if (this.loadSetting('refreshDomainsOnStart')) {\n            this.refreshApiDomains(false).catch(() => { })\n        }\n        this.refreshImgUrl(false).catch(() => { })\n    }\n\n    /**\n     *\n     * @param showConfirmDialog {boolean}\n     */\n    async refreshApiDomains(showConfirmDialog) {\n        let url = \"https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt\"\n        let domainSecret = \"diosfjckwpqpdfjkvnqQjsik\"\n        let title = \"\"\n        let message = \"\"\n        let servers = []\n        let domains = []\n        let res = null;\n        try {\n            res = await fetch(url, { headers: this.baseHeaders });\n        } catch (error) {\n            res = null;\n        }\n        if (res && res.status === 200) {\n            let data = this.convertData(await res.text(), domainSecret)\n            let json = JSON.parse(data)\n            if (json[\"Server\"]) {\n                title = \"\u66f4\u65b0\u6210\u529f\"\n                message = \"\\n\"\n                servers = json[\"Server\"].slice(0, 4)\n            }\n        }\n        if (servers.length === 0) {\n            title = \"\u66f4\u65b0\u5931\u8d25\"\n            message = `\u4f7f\u7528\u5185\u7f6e\u57df\u540d:\\n\\n`\n            servers = JM.fallbackServers\n        }\n        for (let i = 0; i < servers.length; i++) {\n            message = message + `\u7dda\u8def${i + 1}:  ${servers[i]}\\n\\n`\n            domains.push(servers[i])\n        }\n        if (showConfirmDialog) {\n            await this.ui.showDialog(\n                title,\n                message,\n                [\n                    {\n                        text: \"\u53d6\u6d88\",\n                        callback: () => {}\n                    },\n                    {\n                        text: \"\u5e94\u7528\",\n                        callback: async () => {\n                            this.overwriteApiDomains(domains)\n                            await this.refreshImgUrl(true)\n                        }\n                    }\n                ]\n            )\n        } else {\n            this.overwriteApiDomains(domains)\n        }\n    }\n\n    /**\n     *\n     * @param showMessage {boolean}\n     */\n    async refreshImgUrl(showMessage) {\n        let index = this.loadSetting('imageStream')\n        let res = await this.get(\n            `${this.baseUrl}/setting?app_img_shunt=${index}&express=`\n        )\n        let setting = JSON.parse(res)\n        if (setting[\"img_host\"]) {\n            if (showMessage) {\n                this.ui.showMessage(`\u56fe\u7247\u5206\u6d41 ${index}:\\n${setting[\"img_host\"]}`)\n            }\n            this.overwriteImgUrl(setting[\"img_host\"])\n        }\n    }\n\n    /**\n     *\n     * @param comic {object}\n     * @returns {Comic}\n     */\n    parseComic(comic) {\n        let id = comic.id.toString()\n        let author = comic.author\n        let title = comic.name\n        let description = `JM${id}`\n        let cover = this.getCoverUrl(id)\n        let tags =[]\n        if(comic[\"category\"][\"title\"]) {\n            tags.push(comic[\"category\"][\"title\"])\n        }\n        if(comic[\"category_sub\"][\"title\"]) {\n            tags.push(comic[\"category_sub\"][\"title\"])\n        }\n        return new Comic({\n            id: id,\n            title: title,\n            subTitle: author,\n            cover: cover,\n            tags: tags,\n            description: description\n        })\n    }\n\n    /**\n     *\n     * @param input {string}\n     * @param secret {string}\n     * @returns {string}\n     */\n    convertData(input, secret) {  \n        let key = Convert.encodeUtf8(Convert.hexEncode(Convert.md5(Convert.encodeUtf8(secret))))\n        let data = Convert.decodeBase64(input)\n        let decrypted = Convert.decryptAesEcb(data, key)\n        let res = Convert.decodeUtf8(decrypted)\n        let start = 0\n        while (start < res.length && res[start] !== '{' && res[start] !== '[') {\n            start++\n        }\n        let end = res.length - 1\n        while(end > start && res[end] !== '}' && res[end] !== ']') {\n            end--\n        }\n        return res.substring(start, end + 1)\n    }\n\n    /**\n     *\n     * @param url {string}\n     * @returns {Promise<string>}\n     */\n    async get(url) {\n        return this.withDomain(url, target => this._getOnce(target))\n    }\n\n    async _getOnce(url) {\n        let time = Math.floor(Date.now() / 1000)\n        let kJmSecret = \"185Hcomic3PAPP7R\"\n        let res = await Network.get(url, this.getApiHeaders(time))\n        if(res.status !== 200) {\n            if(res.status === 401) {\n                let json = JSON.parse(res.body)\n                let message = json.errorMsg\n                if(message === \"\u8acb\u5148\u767b\u5165\u6703\u54e1\" && this.isLogged) {\n                    throw 'Login expired'\n                }\n                throw message ?? 'Invalid Status Code: ' + res.status\n            }\n            throw 'Invalid Status Code: ' + res.status\n        }\n        let json = JSON.parse(res.body)\n        let data = json.data\n        if(typeof data !== 'string') {\n            throw 'Invalid Data'\n        }\n        return this.convertData(data, `${time}${kJmSecret}`)\n    }\n\n    async post(url, body) {\n        return this.withDomain(url, target => this._postOnce(target, body))\n    }\n\n    async _postOnce(url, body) {\n        let time = Math.floor(Date.now() / 1000)\n        let kJmSecret = \"185Hcomic3PAPP7R\"\n        let res = await Network.post(url, {\n            ...this.getApiHeaders(time),\n            \"Content-Type\": \"application/x-www-form-urlencoded\"\n        }, body)\n        if(res.status !== 200) {\n            if(res.status === 401) {\n                let json = JSON.parse(res.body)\n                let message = json.errorMsg\n                if(message === \"\u8acb\u5148\u767b\u5165\u6703\u54e1\" && this.isLogged) {\n                    throw 'Login expired'\n                }\n                throw message ?? 'Invalid Status Code: ' + res.status\n            }\n            throw 'Invalid Status Code: ' + res.status\n        }\n        let json = JSON.parse(res.body)\n        let data = json.data\n        if(typeof data !== 'string') {\n            throw 'Invalid Data'\n        }\n        return this.convertData(data, `${time}${kJmSecret}`)\n    }\n\n    async dailyCheckIn(isTask = false) {\n        if (this.dailyCheckInInProgress) return\n        this.dailyCheckInInProgress = true\n        const throwError = (msg) => {\n            this.ui.showMessage(msg)\n            throw msg\n        }\n        try {\n            const lastCheckInDate = this.loadData(\"lastCheckInDate\")\n            const today = new Date().toLocaleDateString('zh-CN')\n            if (lastCheckInDate && lastCheckInDate === today) {\n                if (isTask) return\n                throwError(\"\u4eca\u65e5\u5df2\u7b7e\u5230\")\n            }\n            if (!this.isLogged) {\n                if (isTask) return\n                throwError(\"\u8bf7\u5148\u767b\u5f55\u518d\u7b7e\u5230\")\n            }\n            const uid = this.loadData(\"uid\")\n            if (!uid) {\n                throwError(\"\u65e0\u6548\u7684\u7528\u6237ID\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\")\n            }\n            const checkRecordRes = await this.get(`${this.baseUrl}/daily?user_id=${uid}`)\n            const checkRecord = JSON.parse(checkRecordRes)\n            if (!('daily_id' in checkRecord)) {\n                throwError(\"\u65e0\u6548\u7684\u7b7e\u5230ID\uff0c\u7b7e\u5230\u5931\u8d25\")\n            }\n            const daily_id = checkRecord.daily_id\n            const checkResultRes = await this.post(`${this.baseUrl}/daily_chk`, `user_id=${uid}&daily_id=${daily_id}`)\n            const checkResult = JSON.parse(checkResultRes)\n            if (!checkResult.msg) {\n                throwError(\"\u7b7e\u5230\u7ed3\u679c\u65e0\u6548\uff0c\u7b7e\u5230\u5931\u8d25\")\n            }\n            this.ui.showMessage(checkResult.msg)\n            this.saveData(\"lastCheckInDate\", today)\n        } finally {\n            this.dailyCheckInInProgress = false\n        }\n    }\n\n    // [Optional] account related\n    account = {\n        /**\n         * [Optional] login with account and password, return any value to indicate success\n         * @param account {string}\n         * @param pwd {string}\n         * @returns {Promise<any>}\n         */\n        login: async (account, pwd) => {\n            let time = Math.floor(Date.now() / 1000)\n            let res = await this.post(\n                `${this.baseUrl}/login`,\n                `username=${encodeURIComponent(account)}&password=${encodeURIComponent(pwd)}`\n            )\n            let json = JSON.parse(res)\n            // \u539f\u6765\u4e0d\u8bba\u6709\u6ca1\u6709 uid \u90fd\u8fd4\u56de \"ok\"\uff0c\u5bc6\u7801\u9519\u4e86\u4e5f\u4f1a\u663e\u793a\u300c\u5df2\u767b\u5f55\u300d\n            if (!json.uid) {\n                throw json.errorMsg || json.msg || '\u8d26\u53f7\u6216\u5bc6\u7801\u4e0d\u5bf9'\n            }\n            this.saveData(\"uid\", json.uid)\n            return \"ok\"\n        },\n\n        /**\n         * logout function, clear account related data\n         */\n        logout: () => {\n            for (let url of JM.apiDomains) {\n                Network.deleteCookies(url)\n            }\n        },\n\n        // {string?} - register url\n        registerWebsite: null\n    }\n\n    // explore page list\n    explore = [\n        {\n            // title of the page.\n            // title is used to identify the page, it should be unique\n            title: \"\u7981\u6f2b\u5929\u5802\",\n\n            /// multiPartPage or multiPageComicList or mixed\n            type: \"multiPartPage\",\n\n            /**\n             * load function\n             * @param page {number | null} - page number, null for `singlePageWithMultiPart` type\n             * @returns {{}}\n             * - for `multiPartPage` type, return [{title: string, comics: Comic[], viewMore: string?}]\n             * - for `multiPageComicList` type, for each page(1-based), return {comics: Comic[], maxPage: number}\n             * - for `mixed` type, use param `page` as index. for each index(0-based), return {data: [], maxPage: number?}, data is an array contains Comic[] or {title: string, comics: Comic[], viewMore: string?}\n             */\n            load: async (page) => {\n                let res = await this.get(`${this.baseUrl}/promote?page=0`)\n                let result = []\n\n                for(let e of JSON.parse(res)) {\n                    let title = e[\"title\"]\n                    let type = e.type\n                    let id = e.id.toString()\n                    if (type === 'category_id') {\n                        id = e.slug\n                    }\n                    if (['library', 'novels'].includes(type)) {\n                        continue\n                    }\n                    let comics = e.content.map((e) => this.parseComic(e))\n                    result.push({\n                        title: e.title,\n                        comics: comics,\n                        viewMore: `category:${title}@${id}`\n                    })\n                }\n\n                return result\n            },\n        }\n    ]\n\n    // categories\n    category = {\n        /// title of the category page, used to identify the page, it should be unique\n        title: \"\u7981\u6f2b\u5929\u5802\",\n        parts: [\n            {\n                name: \"\u6bcf\u9031\u5fc5\u770b\",\n                type: \"fixed\",\n                categories: [\"\u6bcf\u9031\u5fc5\u770b\"],\n                itemType: \"category\",\n            },\n            {\n                name: \"\u6210\u4ebaA\u6f2b\",\n                type: \"fixed\",\n                categories: [\"\u6700\u65b0A\u6f2b\", \"\u540c\u4eba\", \"\u55ae\u672c\", \"\u77ed\u7bc7\", \"\u5176\u4ed6\u985e\", \"\u97d3\u6f2b\", \"\u7f8e\u6f2b\", \"Cosplay\", \"3D\", \"\u7981\u6f2b\u6f22\u5316\u7d44\"],\n                itemType: \"category\",\n                categoryParams: [\n                    \"0\",\n                    \"doujin\",\n                    \"single\",\n                    \"short\",\n                    \"another\",\n                    \"hanman\",\n                    \"meiman\",\n                    \"another_cosplay\",\n                    \"3D\",\n                    \"\u7981\u6f2b\u6f22\u5316\u7d44\"\n                ],\n            },\n            {\n                name: \"\u4e3b\u984cA\u6f2b\",\n                type: \"fixed\",\n                categories: [\n                    '\u7121\u4fee\u6b63',\n                    '\u5287\u60c5\u5411',\n                    '\u9752\u5e74\u6f2b',\n                    '\u6821\u670d',\n                    '\u7d14\u611b',\n                    '\u4eba\u59bb',\n                    '\u6559\u5e2b',\n                    '\u767e\u5408',\n                    'Yaoi',\n                    '\u6027\u8f49',\n                    'NTR',\n                    '\u5973\u88dd',\n                    '\u7661\u5973',\n                    '\u5168\u5f69',\n                    '\u5973\u6027\u5411',\n                    '\u5b8c\u7d50',\n                    '\u7d14\u611b',\n                    '\u7981\u6f2b\u6f22\u5316\u7d44'\n                ],\n                itemType: \"search\",\n            },\n            {\n                name: \"\u89d2\u8272\u626e\u6f14\",\n                type: \"fixed\",\n                categories: [\n                    '\u5fa1\u59d0',\n                    '\u719f\u5973',\n                    '\u5de8\u4e73',\n                    '\u8ca7\u4e73',\n                    '\u5973\u6027\u652f\u914d',\n                    '\u6559\u5e2b',\n                    '\u5973\u50d5',\n                    '\u8b77\u58eb',\n                    '\u6cf3\u88dd',\n                    '\u773c\u93e1',\n                    '\u9023\u8932\u896a',\n                    '\u5176\u4ed6\u5236\u670d',\n                    '\u5154\u5973\u90ce'\n                ],\n                itemType: \"search\",\n            },\n            {\n                name: \"\u7279\u6b8aPLAY\",\n                type: \"fixed\",\n                categories: [\n                    '\u7fa4\u4ea4',\n                    '\u8db3\u4ea4',\n                    '\u675f\u7e1b',\n                    '\u809b\u4ea4',\n                    '\u963f\u9ed1\u984f',\n                    '\u85e5\u7269',\n                    '\u6276\u4ed6',\n                    '\u8abf\u6559',\n                    '\u91ce\u5916\u9732\u51fa',\n                    '\u50ac\u7720',\n                    '\u81ea\u6170',\n                    '\u89f8\u624b',\n                    '\u7378\u4ea4',\n                    '\u4e9e\u4eba',\n                    '\u602a\u7269\u5973\u5b69',\n                    '\u76ae\u7269',\n                    'ryona',\n                    '\u9a0e\u5927\u8eca'\n                ],\n                itemType: \"search\",\n            },\n            {\n                name: \"\u7279\u6b8aPLAY\",\n                type: \"fixed\",\n                categories: ['CG', '\u91cd\u53e3', '\u7375\u5947', '\u975eH', '\u8840\u8165\u66b4\u529b', '\u7ad9\u9577\u63a8\u85a6'],\n                itemType: \"search\",\n            },\n        ],\n        // enable ranking page\n        enableRankingPage: true,\n    }\n\n    /// category comic loading related\n    categoryComics = {\n        /**\n         * load comics of a category\n         * @param category {string} - category name\n         * @param param {string?} - category param\n         * @param options {string[]} - options from optionList\n         * @param page {number} - page number\n         * @returns {Promise<{comics: Comic[], maxPage: number}>}\n         */\n        load: async (category, param, options, page) => {\n            if (category !== \"\u6bcf\u9031\u5fc5\u770b\") {\n                param ??= category\n                param = encodeURIComponent(param)\n                let res = await this.get(`${this.baseUrl}/categories/filter?o=${options[0]}&c=${param}&page=${page}`)\n                let data = JSON.parse(res)\n                let total = data.total\n                let maxPage = Math.ceil(total / 80)\n                let comics = data.content.map((e) => this.parseComic(e))\n                return {\n                    comics: comics,\n                    maxPage: maxPage\n                }\n            } else {\n                let res = await this.get(`${this.baseUrl}/week/filter?id=${options[0]}&type=${options[1]}&page=0`)\n                let data = JSON.parse(res)\n                let comics = data.list.map((e) => this.parseComic(e))\n                return {\n                    comics: comics,\n                    maxPage: 1\n                }\n            }\n        },\n        /**\n         * [Optional] load options dynamically. If `optionList` is provided, this will be ignored.\n         * @param category {string}\n         * @param param {string?}\n         * @return {Promise<{options: string[], label?: string}[]>} - return a list of option group, each group contains a list of options\n         */\n        optionLoader: async (category, param) => {\n            if (category !== \"\u6bcf\u9031\u5fc5\u770b\") {\n                return [\n                    {\n                        label: \"\u6392\u5e8f\",\n                        // For a single option, use `-` to separate the value and text, left for value, right for text\n                        options: [\n                            \"mr-\u6700\u65b0\",\n                            \"mv-\u7e3d\u6392\u884c\",\n                            \"mv_m-\u6708\u6392\u884c\",\n                            \"mv_w-\u5468\u6392\u884c\",\n                            \"mv_t-\u65e5\u6392\u884c\",\n                            \"mp-\u6700\u591a\u5716\u7247\",\n                            \"tf-\u6700\u591a\u559c\u6b61\",\n                        ],\n                    }\n                ]\n            } else {\n                let res = await this.get(`${this.baseUrl}/week`)\n                let data = JSON.parse(res)\n                let options = []\n                for (let e of data[\"categories\"]) {\n                    options.push(`${e[\"id\"]}-${e[\"time\"]}`)\n                }\n                return [\n                    {\n                        label: \"\u6642\u9593\",\n                        options: options,\n                    },\n                    {\n                        label: \"\u985e\u578b\",\n                        options: [\n                          \"manga-\u65e5\u6f2b\",\n                          \"hanman-\u97d3\u6f2b\",\n                          \"another-\u5176\u4ed6\",\n                        ]\n                    }\n                ]\n            }\n        },\n        ranking: {\n            // For a single option, use `-` to separate the value and text, left for value, right for text\n            options: [\n                \"mv-\u7e3d\u6392\u884c\",\n                \"mv_m-\u6708\u6392\u884c\",\n                \"mv_w-\u5468\u6392\u884c\",\n                \"mv_t-\u65e5\u6392\u884c\",\n            ],\n            /**\n             * load ranking comics\n             * @param option {string} - option from optionList\n             * @param page {number} - page number\n             * @returns {Promise<{comics: Comic[], maxPage: number}>}\n             */\n            load: async (option, page) => {\n                return this.categoryComics.load(\"\u7e3d\u6392\u884c\", \"0\", [option], page)\n            }\n        }\n    }\n\n    /// search related\n    search = {\n        /**\n         * load search result\n         * @param keyword {string}\n         * @param options {(string | null)[]} - options from optionList\n         * @param page {number}\n         * @returns {Promise<{comics: Comic[], maxPage: number}>}\n         */\n        load: async (keyword, options, page) => {\n            keyword = keyword.trim()\n            keyword = encodeURIComponent(keyword)\n            keyword = keyword.replace(/%20/g, '+')\n            let url = `${this.baseUrl}/search?search_query=${keyword}&o=${options[0]}`\n            if(page > 1) {\n                url += `&page=${page}`\n            }\n            let res = await this.get(url)\n            let data = JSON.parse(res)\n            let total = data.total\n            let maxPage = Math.ceil(total / 80)\n            let comics = data.content.map((e) => this.parseComic(e))\n            return {\n                comics: comics,\n                maxPage: maxPage\n            }\n        },\n\n        // provide options for search\n        optionList: [\n            {\n                type: \"select\",\n                // For a single option, use `-` to separate the value and text, left for value, right for text\n                options: [\n                    \"mr-\u6700\u65b0\",\n                    \"mv-\u7e3d\u6392\u884c\",\n                    \"mv_m-\u6708\u6392\u884c\",\n                    \"mv_w-\u5468\u6392\u884c\",\n                    \"mv_t-\u65e5\u6392\u884c\",\n                    \"mp-\u6700\u591a\u5716\u7247\",\n                    \"tf-\u6700\u591a\u559c\u6b61\",\n                ],\n                // option label\n                label: \"\u6392\u5e8f\",\n            }\n        ],\n    }\n\n    // favorite related\n    favorites = {\n        multiFolder: true,\n        /**\n         * add or delete favorite.\n         * throw `Login expired` to indicate login expired, App will automatically re-login and re-add/delete favorite\n         * @param comicId {string}\n         * @param folderId {string}\n         * @param isAdding {boolean} - true for add, false for delete\n         * @param favoriteId {string?} - [Comic.favoriteId]\n         * @returns {Promise<any>} - return any value to indicate success\n         */\n        addOrDelFavorite: async (comicId, folderId, isAdding, favoriteId) => {\n            if (isAdding) {\n                await this.post(`${this.baseUrl}/favorite`, `aid=${comicId}`)\n                // \u5bbf\u4e3b\u95e8\u9762\u4e0d\u4f20\u6587\u4ef6\u5939\u65f6 folderId \u662f null \u2014\u2014 \u4e0d\u53d1 move \u8bf7\u6c42\uff08\u53d1 folder_id=null\n                // \u7ad9\u70b9\u4f1a\u62d2\uff09\uff0c\u7559\u5728\u9ed8\u8ba4\u6536\u85cf\u5939\u5373\u53ef\uff1b\u8981\u5f52\u6863\u5230\u5177\u4f53\u6587\u4ef6\u5939\u5728\u7ad9\u70b9\u7f51\u9875\u4e0a\u79fb\u3002\n                if (folderId !== null && folderId !== undefined && folderId !== '') {\n                    await this.post(`${this.baseUrl}/favorite_folder`, `type=move&folder_id=${folderId}&aid=${comicId}`)\n                }\n            } else {\n                await this.post(`${this.baseUrl}/favorite`, `aid=${comicId}`)\n            }\n        },\n        /**\n         * load favorite folders.\n         * throw `Login expired` to indicate login expired, App will automatically re-login retry.\n         * if comicId is not null, return favorite folders which contains the comic.\n         * @param comicId {string?}\n         * @returns {Promise<{folders: {[p: string]: string}, favorited: string[]}>} - `folders` is a map of folder id to folder name, `favorited` is a list of folder id which contains the comic\n         */\n        loadFolders: async (comicId) => {\n            let res = await this.get(`${this.baseUrl}/favorite`)\n            let folders = {\n                \"0\": this.translate(\"All\")\n            }\n            let json = JSON.parse(res)\n            for (let e of json.folder_list) {\n                folders[e.FID.toString()] = e.name\n            }\n            return {\n                folders: folders,\n                favorited: []\n            }\n        },\n        /**\n         * add a folder\n         * @param name {string}\n         * @returns {Promise<any>} - return any value to indicate success\n         */\n        addFolder: async (name) => {\n            await this.post(`${this.baseUrl}/favorite_folder`, `type=add&folder_name=${name}`)\n        },\n        /**\n         * delete a folder\n         * @param folderId {string}\n         * @returns {Promise<void>} - return any value to indicate success\n         */\n        deleteFolder: async (folderId) => {\n            await this.post(`${this.baseUrl}/favorite_folder`, `type=del&folder_id=${folderId}`)\n        },\n        /**\n         * load comics in a folder\n         * throw `Login expired` to indicate login expired, App will automatically re-login retry.\n         * @param page {number}\n         * @param folder {string?} - folder id, null for non-multi-folder\n         * @returns {Promise<{comics: Comic[], maxPage: number}>}\n         */\n        loadComics: async (page, folder) => {\n            let order = this.loadSetting('favoriteOrder')\n            // folder \u4e3a null\uff08\u5bbf\u4e3b\u95e8\u9762\u4e0d\u4f20\u6587\u4ef6\u5939\uff09\u65f6\u5fc5\u987b\u662f 0 = \u5168\u90e8\u6536\u85cf\uff1b\n            // \u4e4b\u524d\u62fc\u6210 folder_id=null \u7ad9\u70b9\u76f4\u63a5\u7ed9\u7a7a\u5217\u8868\uff08\u6536\u85cf\u9875\u300c\u5168\u662f\u7a7a\u7684\u300d\u7684\u5143\u51f6\u4e4b\u4e00\uff09\u3002\n            // \u6392\u5e8f\u53c2\u6570\u6ca1\u8bbe\u7f6e\u8fc7\u5c31\u6574\u4e2a\u4e0d\u5e26\uff0c\u522b\u53d1 o=null\u3002\n            let fid = (folder === null || folder === undefined || folder === '') ? 0 : folder\n            let url = `${this.baseUrl}/favorite?folder_id=${fid}&page=${page}`\n            if (order) url += `&o=${order}`\n            let res = await this.get(url)\n            let json = JSON.parse(res)\n            let total = json.total\n            let maxPage = Math.ceil(total / 20)\n            let comics = json.list.map((e) => this.parseComic(e))\n            return {\n                comics: comics,\n                maxPage: maxPage\n            }\n        },\n        singleFolderForSingleComic: true,\n    }\n\n    /// single comic related\n    comic = {\n        /**\n         * load comic info\n         * @param id {string}\n         * @returns {Promise<ComicDetails>}\n         */\n        loadInfo: async (id) => {\n            if (id.startsWith('jm')) {\n                id = id.substring(2)\n            }\n            let res = await this.get(`${this.baseUrl}/album?id=${id}`);\n            let data = JSON.parse(res)\n            let author = data.author ?? []\n            let works = data.works ?? []\n            let actors = data.actors ?? []\n            let chapters = new Map()\n            let series = (data.series ?? []).sort((a, b) => a.sort - b.sort)\n            for(let e of series) {\n                let title = e.name ?? ''\n                title = title.trim()\n                if(title.length === 0) {\n                    title = `\u7b2c${e[\"sort\"]}\u8a71`\n                }\n                let id = e.id.toString()\n                chapters.set(id, title)\n            }\n            if(chapters.size === 0) {\n                chapters.set(id, '\u7b2c1\u8a71')\n            }\n            let tags = data.tags ?? []\n            let related = data[\"related_list\"].map((e) => new Comic({\n                id: e.id.toString(),\n                title: e.name,\n                subtitle: e.author ?? \"\",\n                cover: this.getCoverUrl(e.id),\n                description: `JM${e.id}`\n            }))\n            let updateTimeStamp = data[\"addtime\"];\n            let date = new Date(updateTimeStamp * 1000)\n            let updateDate = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;\n\n            return new ComicDetails({\n                title: data.name,\n                cover: this.getCoverUrl(id),\n                description: data.description,\n                likesCount: Number(data.likes),\n                chapters: chapters,\n                tags: {\n                    \"ID\": [`JM${id}`],\n                    \"\u4f5c\u8005\": author,\n                    \"\u6807\u7b7e\": tags,\n                    \"\u4f5c\u54c1\": works,\n                    \"\u89d2\u8272\": actors,\n                    \"\u6d4f\u89c8\u91cf\": data.total_views ? [data.total_views] : [],\n                },\n                recommend: related,\n                isFavorite: data.is_favorite ?? false,\n                isLiked: data.liked ?? false,\n                updateTime: updateDate,\n            })\n        },\n        /**\n         * load images of a chapter\n         * @param comicId {string}\n         * @param epId {string?}\n         * @returns {Promise<{images: string[]}>}\n         */\n        loadEp: async (comicId, epId) => {\n            let res = await this.get(`${this.baseUrl}/chapter?id=${epId}`);\n            let data = JSON.parse(res)\n            let images = data.images.map((e) => this.getImageUrl(epId, e))\n            return {\n                images: images\n            }\n        },\n        /**\n         * [Optional] provide configs for an image loading\n         * @param url\n         * @param comicId\n         * @param epId\n         * @returns {{} | Promise<{}>}\n         */\n        onImageLoad: (url, comicId, epId) => {\n            const scrambleId = 220980\n            let pictureName = \"\";\n            for (let i = url.length - 1; i >= 0; i--) {\n                if (url[i] === '/') {\n                    pictureName = url.substring(i + 1, url.length - 5);\n                    break;\n                }\n            }\n            epId = Number(epId);\n            let num = 0\n            if(epId < scrambleId) {\n                num = 0\n            } else if (epId < 268850) {\n                num = 10\n            } else if (epId > 421926) {\n                let str = epId.toString() + pictureName\n                let bytes = Convert.encodeUtf8(str)\n                let hash = Convert.md5(bytes)\n                let hashStr = Convert.hexEncode(hash)\n                let charCode = hashStr.charCodeAt(hashStr.length-1)\n                let remainder = charCode % 8\n                num = remainder * 2 + 2\n            } else {\n                let str = epId.toString() + pictureName\n                let bytes = Convert.encodeUtf8(str)\n                let hash = Convert.md5(bytes)\n                let hashStr = Convert.hexEncode(hash)\n                let charCode = hashStr.charCodeAt(hashStr.length-1)\n                let remainder = charCode % 10\n                num = remainder * 2 + 2\n            }\n            // \u7981\u6f2b\u6b63\u6587\u662f\u300c\u6309\u9ad8\u5ea6\u5207\u6210 num \u6bb5\u518d\u5012\u5e8f\u6392\u5217\u300d\u7684\uff0c\u539f\u7248 Venera \u7528\n            // modifyImage \u4f20\u4e00\u6bb5 JS \u8ba9\u5bbf\u4e3b\u6267\u884c\uff0c\u6211\u4eec\u7684\u5f15\u64ce\u4e0d\u6267\u884c\u6e90\u91cc\u7684 JS\n            // \uff08\u4e5f\u6267\u884c\u4e0d\u4e86\uff1a\u8981 ImageData \u7ea7\u522b\u7684\u50cf\u7d20\u64cd\u4f5c\uff09\u3002\u8fd9\u91cc\u6539\u6210\u56de\u7eaf\u6570\u636e\uff0c\n            // \u7531\u4e24\u7aef\u539f\u751f\u6309 num \u8fd8\u539f\u2014\u2014\u53c2\u6570\u4e00\u6837\uff0c\u6548\u679c\u4e00\u6837\u3002\n            // \u4e0d\u8fd8\u539f\u7684\u8868\u73b0\uff1a\u6574\u9875\u53d8\u6210\u4e0a\u4e0b\u9519\u4f4d\u7684\u6a2a\u6761\uff0c\u770b\u7740\u50cf\u56fe\u7247\u574f\u4e86\u3002\n            if (num <= 1) {\n                return { headers: this.getImgHeaders() }\n            }\n            return {\n                headers: this.getImgHeaders(),\n                // gif \u56fe\u7247\u4e0d\u9700\u8981\u8fd8\u539f\n                descramble: url.endsWith(\".gif\") ? null : { num: num },\n            }\n        },\n        /**\n         * [Optional] provide configs for a thumbnail loading\n         * @param url {string}\n         * @returns {{}}\n         */\n        onThumbnailLoad: (url) => {\n            return {\n                headers: this.getImgHeaders()\n            }\n        },\n        /**\n         * [Optional] like or unlike a comic\n         * @param id {string}\n         * @param isLike {boolean} - true for like, false for unlike\n         * @returns {Promise<void>}\n         */\n        likeComic: async (id, isLike) => {\n            let res = await this.post(`${this.baseUrl}/like`, `id=${id}`)\n            let json = JSON.parse(res)\n            if (json.code !== 200 || json.status === 'error') {\n                throw json.msg ?? 'Failed to like/unlike comic'\n            }\n            return \"ok\"\n        },\n        /**\n         * [Optional] load comments\n         * @param comicId {string}\n         * @param subId {string?} - ComicDetails.subId\n         * @param page {number}\n         * @param replyTo {string?} - commentId to reply, not null when reply to a comment\n         * @returns {Promise<{comments: Comment[], maxPage: number?}>}\n         */\n        loadComments: async (comicId, subId, page, replyTo) => {\n            if (replyTo != null) {\n                let replies = JM.commentReplies[comicId]?.[replyTo] ?? []\n                return {\n                    comments: replies,\n                    maxPage: 1\n                }\n            }\n            let res = await this.get(`${this.baseUrl}/forum?mode=manhua&aid=${comicId}&page=${page}`)\n            let json = JSON.parse(res)\n            const pageSize = 6\n            if (page === 1) {\n                JM.commentReplies[comicId] = {}\n            }\n            if (JM.commentReplies[comicId] == null) {\n                JM.commentReplies[comicId] = {}\n            }\n            let comicReplies = JM.commentReplies[comicId]\n            let parseContent = (content) => {\n                if (content == null) return ''\n                let start = content.indexOf('>')\n                let end = content.lastIndexOf('<')\n                if (start === -1 || end === -1 || end <= start) return content\n                return content.substring(start + 1, end)\n            }\n            return {\n                comments: json.list.map((e) => {\n                    let replys = (e.replys ?? []).map((r) => new Comment({\n                        avatar: this.getAvatarUrl(r.photo),\n                        userName: r.username,\n                        time: r.addtime,\n                        content: parseContent(r.content),\n                    }))\n                    let comment = {\n                        avatar: this.getAvatarUrl(e.photo),\n                        userName: e.username,\n                        time: e.addtime,\n                        content: parseContent(e.content),\n                    }\n                    if (replys.length > 0) {\n                        comment.id = e.CID.toString()\n                        comment.replyCount = replys.length\n                        comicReplies[comment.id] = replys\n                    }\n                    return new Comment(comment)\n                }),\n                maxPage: Math.floor(json.total / pageSize) + 1\n            }\n        },\n        /**\n         * [Optional] send a comment, return any value to indicate success\n         * @param comicId {string}\n         * @param subId {string?} - ComicDetails.subId\n         * @param content {string}\n         * @param replyTo {string?} - commentId to reply, not null when reply to a comment\n         * @returns {Promise<any>}\n         */\n        sendComment: async (comicId, subId, content, replyTo) => {\n            let res = await this.post(`${this.baseUrl}/comment`, `aid=${comicId}&comment=${encodeURIComponent(content)}&status=undefined`)\n            let json = JSON.parse(res)\n            if (json.status === \"fail\") {\n                throw json.msg ?? 'Failed to send comment'\n            }\n            return \"ok\"\n        },\n        // {string?} - regex string, used to identify comic id from user input\n        idMatch: \"^(\\\\d+|jm\\\\d+)$\",\n        /**\n         * [Optional] Handle tag click event\n         * @param namespace {string}\n         * @param tag {string}\n         * @returns {{action: string, keyword: string, param: string?}}\n         */\n        onClickTag: (namespace, tag) => {\n            return {\n                action: 'search',\n                keyword: tag,\n            }\n        },\n    }\n\n\n    /*\n    [Optional] settings related\n    Use this.loadSetting to load setting\n    ```\n    let setting1Value = this.loadSetting('setting1')\n    console.log(setting1Value)\n    ```\n     */\n    settings = {\n        refreshDomains: {\n            title: \"\u66f4\u65b0API\u57df\u540d\",\n            type: \"callback\",\n            buttonText: \"\u66f4\u65b0\",\n            callback: () => this.refreshApiDomains(true)\n        },\n        refreshDomainsOnStart: {\n            title: \"\u542f\u52a8\u65f6\u66f4\u65b0API\u57df\u540d\",\n            type: \"switch\",\n            default: true,\n        },\n        apiDomain: {\n            title: \"API\u57df\u540d\",\n            type: \"select\",\n            options: [\n                {\n                    value: '1',\n                    text: '\u5206\u6d411',\n                },\n                {\n                    value: '2',\n                    text: '\u5206\u6d412',\n                },\n                {\n                    value: '3',\n                    text: '\u5206\u6d413',\n                },\n                {\n                    value: '4',\n                    text: '\u5206\u6d414',\n                },\n            ],\n            default: \"1\",\n        },\n        imageStream: {\n            title: \"\u56fe\u7247\u5206\u6d41\",\n            type: \"select\",\n            options: [\n                {\n                    value: '1',\n                    text: '\u5206\u6d411',\n                },\n                {\n                    value: '2',\n                    text: '\u5206\u6d412',\n                },\n                {\n                    value: '3',\n                    text: '\u5206\u6d413',\n                },\n                {\n                    value: '4',\n                    text: '\u5206\u6d414',\n                },\n            ],\n            default: \"1\",\n        },\n        favoriteOrder: {\n            title: \"\u6536\u85cf\u5939\u6f2b\u753b\u6392\u5e8f\u6a21\u5f0f\",\n            type: \"select\",\n            options: [\n                {\n                    value: 'mr',\n                    text: '\u6700\u65b0\u6536\u85cf',\n                },\n                {\n                    value: 'mp',\n                    text: '\u6700\u65b0\u66f4\u65b0',\n                }\n            ],\n            default: 'mr'\n        },\n        dailyCheckInTask: {\n            title: \"\u6bcf\u65e5\u81ea\u52a8\u7b7e\u5230\",\n            type: \"switch\",\n            default: false\n        },\n        dailyCheckIn: {\n            title: \"\u624b\u52a8\u7b7e\u5230\",\n            type: \"callback\",\n            buttonText: \"\u7b7e\u5230\",\n            callback: () => this.dailyCheckIn()\n        },\n    }\n\n    // [Optional] translations for the strings in this config\n    translation = {\n        'zh_CN': {\n            'Refresh Domain List': '\u5237\u65b0\u57df\u540d\u5217\u8868',\n            'Refresh': '\u5237\u65b0',\n            'Refresh Domain List on Startup': '\u542f\u52a8\u65f6\u5237\u65b0\u57df\u540d\u5217\u8868',\n            'Api Domain': 'Api\u57df\u540d',\n            'Image Stream': '\u56fe\u7247\u5206\u6d41',\n            'Favorite Order': '\u6536\u85cf\u5939\u6392\u5e8f',\n            'Daily Check-in Task': '\u6bcf\u65e5\u81ea\u52a8\u7b7e\u5230',\n            'Manual Check-In': '\u624b\u52a8\u7b7e\u5230',\n            'Check-In': '\u7b7e\u5230',\n            'Add Time': '\u6dfb\u52a0\u65f6\u95f4',\n            'Update Time': '\u66f4\u65b0\u65f6\u95f4',\n            'All': '\u5168\u90e8',\n            'Author': '\u4f5c\u8005',\n            'Tag': '\u6807\u7b7e',\n            'Work': '\u4f5c\u54c1',\n            'Actor': '\u89d2\u8272',\n            'View': '\u6d4f\u89c8\u91cf',\n        },\n        'zh_TW': {\n            'Refresh Domain List': '\u5237\u65b0\u57df\u540d\u5217\u8868',\n            'Refresh': '\u5237\u65b0',\n            'Refresh Domain List on Startup': '\u555f\u52d5\u6642\u5237\u65b0\u57df\u540d\u5217\u8868',\n            'Api Domain': 'Api\u57df\u540d',\n            'Image Stream': '\u5716\u7247\u5206\u6d41',\n            'Favorite Order': '\u6536\u85cf\u593e\u6392\u5e8f',\n            'Daily Check-in Task': '\u6bcf\u65e5\u81ea\u52d5\u7c3d\u5230',\n            'Manual Check-In': '\u624b\u52d5\u7c3d\u5230',\n            'Check-In': '\u7c3d\u5230',\n            'Add Time': '\u6dfb\u52a0\u6642\u9593',\n            'Update Time': '\u66f4\u65b0\u6642\u9593',\n            'All': '\u5168\u90e8',\n            'Author': '\u4f5c\u8005',\n            'Tag': '\u6a19\u7c64',\n            'Work': '\u4f5c\u54c1',\n            'Actor': '\u89d2\u8272',\n            'View': '\u700f\u89bd\u91cf',\n        },\n    }\n}\n";
@@ -2946,6 +4851,137 @@ __SOURCE_CODE["mh18"] = "/** @type {import('./_venera_.js')} */\nclass MH18 exte
   }
 
   function c2s(o) { return o && o.title ? o.title : ''; }
+
+  // ===== 外部源（Aidoku .aix wasm 运行时） =====
+  var __aidokuRTs = {};
+
+  function __aidokuNet(url, opts) {
+    var headersObj = {};
+    if (opts && opts.headers && typeof opts.headers.forEach === 'function') {
+      opts.headers.forEach(function (v, k) { headersObj[k] = v; });
+    } else if (opts && opts.headers) {
+      for (var k2 in opts.headers) { if (Object.prototype.hasOwnProperty.call(opts.headers, k2)) headersObj[k2] = opts.headers[k2]; }
+    }
+    var msg = {
+      method: 'http',
+      http_method: (opts && opts.method) || 'GET',
+      bytes: true,
+      url: url,
+      headers: headersObj,
+      data: (opts && opts.body && opts.body.length) ? __AidokuRT.Buffer.from(opts.body).toString('latin1') : null
+    };
+    var r = sendMessage(msg);
+    if (!r) throw new Error('net error');
+    if (r.error) throw new Error(String(r.error));
+    var hm = new Map();
+    try { for (var hk in r.headers) { if (Object.prototype.hasOwnProperty.call(r.headers, hk)) hm.set(hk, r.headers[hk]); } } catch (e2) { }
+    var body = r.body;
+    if (typeof body === 'string') body = __AidokuRT.Buffer.from(body, 'latin1');
+    return { status: r.status || 0, headers: hm, body: __AidokuRT.Buffer.from(body), url: url };
+  }
+
+  function installAidoku(key, wasmB64, sourceJsonText) {
+    try {
+      if (!__AidokuRT || !__AidokuRT.makeRuntime) throw new Error('aidoku runtime not loaded');
+      var bytes = __AidokuRT.b64Decode(wasmB64);
+      var meta = {};
+      try { meta = (JSON.parse(sourceJsonText || '{}').info) || {}; } catch (e) { }
+      var rt = __AidokuRT.makeRuntime(bytes, {
+        net: __aidokuNet,
+        defaults: {
+          get: function (k) {
+            try { return sendMessage({ method: 'load_data', key: key, data_key: 'aidoku.' + k }); } catch (e) { return undefined; }
+          },
+          set: function (k, v) {
+            try { sendMessage({ method: 'save_data', key: key, data_key: 'aidoku.' + k, data: v }); } catch (e2) { }
+          },
+        },
+        print: function (s) { /* 源调试输出，静默 */ },
+      });
+      __aidokuRTs[key] = rt;
+      var name = meta.name || key;
+      var site = (meta.urls && meta.urls[0]) || '';
+      var cls = 'Aidoku_' + key.replace(/[^A-Za-z0-9]/g, '_');
+      var kq = JSON.stringify(key);
+      var code = 'class ' + cls + ' extends ComicSource {'
+        + 'name=' + JSON.stringify(name) + ';'
+        + 'key=' + kq + ';'
+        + 'version="1.0";'
+        + 'minAppVersion="0.4";'
+        + 'url=' + JSON.stringify(site) + ';'
+        + 'explore=[];'
+        + 'search={optionList:[],load:async function(kw,opt,page){'
+        + 'var rt=__aidokuRTs[' + kq + '];'
+        + 'var r=rt.getSearchMangaList(String(kw),page,[]);'
+        + 'return {comics:r.entries.map(function(e){return {id:e.key,title:e.title,cover:e.cover||"",tags:e.tags||[],authors:(e.artists||[]).concat(e.authors||[]),status:e.status||0};}),maxPage:r.hasNextPage?page+1:page};'
+        + '}};'
+        + 'comic={'
+        + 'loadInfo:async function(id){'
+        + 'var rt=__aidokuRTs[' + kq + '];'
+        + 'var m=rt.getMangaUpdate({key:id,title:""},true,true);'
+        + 'var chapters=new Map();'
+        + '(m.chapters||[]).forEach(function(c){chapters.set(c.key,c.title||c.key);});'
+        + 'var tags={};'
+        + 'if(m.authors&&m.authors.length)tags["作者"]=m.authors;'
+        + 'if(m.tags&&m.tags.length)tags["标签"]=m.tags;'
+        + 'return {title:m.title,cover:m.cover||"",description:m.description||"",tags:tags,chapters:chapters,status:m.status||0};'
+        + '},'
+        + 'loadEp:async function(comicId,epId){'
+        + 'var rt=__aidokuRTs[' + kq + '];'
+        + 'var pages=rt.getPageList({key:comicId},{key:epId});'
+        + 'var images=[];'
+        + 'for(var i=0;i<pages.length;i++){'
+        + 'var c=pages[i].content||{};'
+        + 'if(c.type==="url"){'
+        + 'var hdr={};'
+        + 'if(rt.exports.get_image_request){try{var rq=rt.getImageRequest(c.url,c.context||null);if(rq&&rq.headers)hdr=rq.headers;}catch(e3){}}'
+        + 'images.push({url:c.url,headers:hdr});'
+        + '}'
+        + '}'
+        + 'return {images:images};'
+        + '}'
+        + '};'
+        + '}';
+      register(key, code);
+      return { ok: true, name: name, site: site, languages: meta.languages || [] };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+
+  function removeExternalSource(key) {
+    delete __aidokuRTs[key];
+    try { delete loaded[key]; } catch (e) { }
+    return true;
+  }
+
+  /// 解包 .aix（宿主传 zip 的 base64），返回 { ok, wasmB64, sourceJson, sourceInfo }
+  function unzipAix(b64) {
+    try {
+      var bytes = __AidokuRT.b64Decode(b64);
+      var z = __AidokuRT.readZip(bytes);
+      var wasm = z['Payload/main.wasm'];
+      if (!wasm) return { ok: false, error: 'main.wasm missing' };
+      var meta = z['Payload/source.json'] ? __AidokuRT.Buffer.from(z['Payload/source.json']).toString() : '{}';
+      var info = {};
+      try { info = JSON.parse(meta).info || {}; } catch (e) { }
+      return {
+        ok: true,
+        wasmB64: __AidokuRT.b64Encode(wasm),
+        sourceJson: meta,
+        name: info.name || '',
+        id: info.id || '',
+        languages: info.languages || [],
+        urls: info.urls || []
+      };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e) };
+    }
+  }
+  API.unzipAix = unzipAix;
+
+  API.installAidoku = installAidoku;
+  API.removeExternalSource = removeExternalSource;
 
   // 仅供本地回归测试用（运行时没人读它）
   API.__normalizeChapters = normalizeChapters;

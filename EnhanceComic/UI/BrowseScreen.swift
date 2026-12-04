@@ -56,9 +56,34 @@ struct BrowseScreen: View {
                 if hub.enabledRows.isEmpty {
                     emptyBox
                 } else {
-                    sectionHead(title: "已装源", count: hub.enabledRows.count, trailing: "管理 ›") {
-                        SourceManagerView()
+                    // 区块头：标题 + 粉色计数徽章 + 管理入口（进 更多 → 源管理 同款页面）
+                    HStack {
+                        HStack(spacing: 7) {
+                            Text("已装源")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(c.fg2)
+                            Text("\(hub.enabledRows.count)")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundColor(c.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 1.5)
+                                .background(c.accent.opacity(0.14))
+                                .clipShape(Capsule())
+                        }
+                        Spacer(minLength: 0)
+                        NavigationLink {
+                            SourceManagerView()
+                        } label: {
+                            Text("管理 ›")
+                                .font(.system(size: 12))
+                                .foregroundColor(c.fg3)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+
                     LazyVGrid(columns: cols, alignment: .leading, spacing: 14) {
                         ForEach(hub.enabledRows) { row in
                             sourceIcon(row)
@@ -102,34 +127,6 @@ struct BrowseScreen: View {
         }
         .background(c.bg.ignoresSafeArea())
         .task { await hub.load() }
-    }
-
-    // ── 区块头（标题 + 粉色计数徽章 + 右侧入口）──
-    private func sectionHead(title: String, count: Int, trailing: String, dest: @autoclosure @escaping () -> some View) -> some View {
-        HStack {
-            HStack(spacing: 7) {
-                Text(title)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(c.fg2)
-                Text("\(count)")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundColor(c.accent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 1.5)
-                    .background(c.accent.opacity(0.14))
-                    .clipShape(Capsule())
-            }
-            Spacer(minLength: 0)
-            NavigationLink(dest: dest()) {
-                Text(trailing)
-                    .font(.system(size: 12))
-                    .foregroundColor(c.fg3)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
     }
 
     /// 已装源图标（渐变圆角方块 + 名称 + 来源类型）

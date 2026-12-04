@@ -14,6 +14,31 @@ struct SourceRepoView: View {
     @State private var toast: String?
     @State private var installing: Set<String> = []
     @State private var expandedRepo: String?
+    /// 语言筛选（全部 / 简体 / 繁體 / English / 多语言）—— Aidoku 索引 languages 字段
+    @State private var langFilter = "全部"
+    /// 成人内容源显示开关（默认关；对标 Yomu/Mihon 的 allowNsfwSources）
+    @AppStorage("repo.showAdult") private var showAdult = false
+
+    /// 语言 chips：Aidoku 的 zh=简体、zh-Hant=繁体、en=英语、multi=多语言
+    private let langChips = ["全部", "简体", "繁體", "English", "多语言"]
+
+    private func langMatch(_ langs: [String]) -> Bool {
+        switch langFilter {
+        case "简体": return langs.contains { $0.hasPrefix("zh") && !$0.contains("Hant") }
+        case "繁體": return langs.contains { $0.contains("Hant") }
+        case "English": return langs.contains { $0.hasPrefix("en") }
+        case "多语言": return langs.contains("multi")
+        default: return true
+        }
+    }
+
+    /// 仓库源列表的过滤（语言 + 分级）
+    private func filteredEntries(_ entries: [RepoSourceEntry]) -> [RepoSourceEntry] {
+        entries.filter { e in
+            if !showAdult && e.contentRating >= 2 { return false }
+            return langMatch(e.languages)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -273,6 +298,7 @@ struct SourceRepoView: View {
     private var repoList: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
+                filterBar
                 ForEach(store.repos) { repo in
                     repoRow(repo)
                     if let idx = store.repos.firstIndex(where: { $0.id == repo.id }), idx < store.repos.count - 1 {
@@ -284,6 +310,56 @@ struct SourceRepoView: View {
                 }
             }
             .padding(.bottom, 96)
+        }
+    }
+
+    // MARK: 过滤条（语言筛选 + 成人内容开关）
+
+    private var filterBar: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(langChips, id: \.self) { l in
+                        Button {
+                            langFilter = l
+                        } label: {
+                            Text(l)
+                                .font(.system(size: 11.5, weight: langFilter == l ? .bold : .medium))
+                                .foregroundColor(langFilter == l ? ac.accentInk : ac.fg2)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Capsule().fill(langFilter == l ? ac.accent : ac.chip))
+                                .overlay(Capsule().stroke(langFilter == l ? ac.accent : ac.border, lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: showAdult ? "eye" : "eye.slash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(showAdult ? ac.accent : ac.fg3)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("显示成人内容源（18+）")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(ac.fg)
+                    Text("关闭时源列表自动隐藏分级为成人（adult）的源")
+                        .font(.system(size: 9))
+                        .foregroundColor(ac.fg3)
+                }
+                Spacer(minLength: 6)
+                Toggle("", isOn: $showAdult)
+                    .labelsHidden()
+                    .tint(showAdult ? ac.accent : .gray)
+                    .scaleEffect(0.78, anchor: .trailing)
+                    .frame(width: 44)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(ac.card.opacity(0.4))
         }
     }
 
@@ -356,9 +432,11 @@ struct SourceRepoView: View {
     }
 
     private func repoSources(_ repo: SourceRepo) -> some View {
-        let entries = store.cachedIndex(for: repo.url)?.sources ?? []
+        let all = store.cachedIndex(for: repo.url)?.sources ?? []
+        let entries = filteredEntries(all)
+        let hiddenAdult = all.count - entries.filter { langMatch($0.languages) }.count
         return VStack(spacing: 0) {
-            if entries.isEmpty {
+            if all.isEmpty {
                 Text("索引为空，点刷新重试")
                     .font(.system(size: 11))
                     .foregroundColor(ac.fg3)
@@ -370,6 +448,18 @@ struct SourceRepoView: View {
                     Rectangle().fill(ac.border).frame(height: 0.7).padding(.leading, 18)
                 }
             }
+            if entries.isEmpty && !all.isEmpty {
+                Text("没有符合当前筛选的源")
+                    .font(.system(size: 11))
+                    .foregroundColor(ac.fg3)
+                    .padding(.vertical, 12)
+            }
+            if !showAdult && hiddenAdult > 0 {
+                Text("已隐藏 \(hiddenAdult) 个成人内容源（开启上方开关显示）")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(ac.fg3.opacity(0.75))
+                    .padding(.vertical, 10)
+            }
         }
         .background(ac.card.opacity(0.4))
     }
@@ -378,10 +468,25 @@ struct SourceRepoView: View {
         let installedAlready = store.installedSource(withKey: entry.id) != nil
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(entry.runnable ? ac.fg : ac.fg3)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(entry.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(entry.runnable ? ac.fg : ac.fg3)
+                        .lineLimit(1)
+                    if entry.contentRating >= 2 {
+                        Text("18+")
+                            .font(.system(size: 8, weight: .heavy))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0xE0336E)))
+                    } else if entry.contentRating == 1 {
+                        Text("擦边")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0xE0A033)))
+                    }
+                }
                 HStack(spacing: 5) {
                     ForEach(entry.languages.prefix(3), id: \.self) { l in
                         Text(l)

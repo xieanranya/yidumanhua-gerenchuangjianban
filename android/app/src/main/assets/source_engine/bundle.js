@@ -2039,104 +2039,110 @@ function compute(func, ...args) {
 var __AidokuRT = (function(){
 
 // ---------- Buffer / UTF-8 / base64 垫片（裸 JSC 无 Buffer/TextEncoder/atob） ----------
-var __Buffer = (function () {
-    function utf8Encode(s) {
-        var out = [];
-        for (var i = 0; i < s.length; i++) {
-            var c = s.charCodeAt(i);
-            if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-                var c2 = s.charCodeAt(i + 1);
-                if (c2 >= 0xdc00 && c2 <= 0xdfff) {
-                    c = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
-                    i++;
-                }
-            }
-            if (c < 0x80) out.push(c);
-            else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-            else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-            else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-        }
-        return new Uint8Array(out);
-    }
-    function utf8Decode(u8) {
-        var out = '';
-        var i = 0;
-        while (i < u8.length) {
-            var b = u8[i];
-            var cp;
-            if (b < 0x80) { cp = b; i += 1; }
-            else if (b < 0xe0) { cp = ((b & 0x1f) << 6) | (u8[i + 1] & 0x3f); i += 2; }
-            else if (b < 0xf0) { cp = ((b & 0x0f) << 12) | ((u8[i + 1] & 0x3f) << 6) | (u8[i + 2] & 0x3f); i += 3; }
-            else { cp = ((b & 0x07) << 18) | ((u8[i + 1] & 0x3f) << 12) | ((u8[i + 2] & 0x3f) << 6) | (u8[i + 3] & 0x3f); i += 4; }
-            if (cp >= 0x10000) {
-                cp -= 0x10000;
-                out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-            } else {
-                out += String.fromCharCode(cp);
+// Buf 必须「真」继承 Uint8Array：实例要有 .buffer/.byteOffset（zip.js 的 DataView 用），
+// 否则 readUInt* 全炸。node 里测不出来（node 的 Buffer 自带）——1.9.118 就栽在这。
+function utf8Encode(s) {
+    var out = [];
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+            var c2 = s.charCodeAt(i + 1);
+            if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+                c = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+                i++;
             }
         }
-        return out;
+        if (c < 0x80) out.push(c);
+        else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
     }
-    function Buf(a) {
-        var u8;
-        if (typeof a === 'number') u8 = new Uint8Array(a);
-        else if (a instanceof ArrayBuffer) u8 = new Uint8Array(a);
-        else if (a instanceof Uint8Array) u8 = new Uint8Array(a);
-        else u8 = new Uint8Array(a);
-        Uint8Array.call(this, u8);
-        for (var i = 0; i < u8.length; i++) this[i] = u8[i];
-        this.length = u8.length;
+    return out;
+}
+function utf8Decode(u8) {
+    var out = '';
+    var i = 0;
+    while (i < u8.length) {
+        var b = u8[i];
+        var cp;
+        if (b < 0x80) { cp = b; i += 1; }
+        else if (b < 0xe0) { cp = ((b & 0x1f) << 6) | (u8[i + 1] & 0x3f); i += 2; }
+        else if (b < 0xf0) { cp = ((b & 0x0f) << 12) | ((u8[i + 1] & 0x3f) << 6) | (u8[i + 2] & 0x3f); i += 3; }
+        else { cp = ((b & 0x07) << 18) | ((u8[i + 1] & 0x3f) << 12) | ((u8[i + 2] & 0x3f) << 6) | (u8[i + 3] & 0x3f); i += 4; }
+        if (cp >= 0x10000) {
+            cp -= 0x10000;
+            out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+        } else {
+            out += String.fromCharCode(cp);
+        }
     }
-    Buf.prototype = Object.create(Uint8Array.prototype);
-    Buf.prototype.constructor = Buf;
-    Buf.isBuffer = function (x) { return x instanceof Buf; };
-    Buf.from = function (x, enc) {
-        if (typeof x === 'string') return new Buf(utf8Encode(x));
-        return new Buf(x);
-    };
-    Buf.alloc = function (n) { return new Buf(n); };
-    Buf.concat = function (list) {
+    return out;
+}
+class Buf extends Uint8Array {
+    // 关键：TypedArray 子类的 subarray/slice/filter/map 走 species 机制，
+    // 会用 (ArrayBuffer, byteOffset, length) 三参构造 Buf——必须接住，否则掉
+    // 进 else 的 super(0)，slice 出来永远是空（1.9.118 的 zip 全挂就是这个）
+    constructor(a, bOff, bLen) {
+        if (typeof a === 'string') {
+            var u = utf8Encode(a);
+            super(u.length);
+            this.set(u);
+        } else if (typeof a === 'number') {
+            super(a);
+        } else if (a instanceof ArrayBuffer) {
+            super(a, bOff || 0, bLen === undefined ? (a.byteLength - (bOff || 0)) : bLen);
+        } else if (a && typeof a.length === 'number') {
+            super(a.length);
+            this.set(a);
+        } else {
+            super(0);
+        }
+    }
+    static isBuffer(x) { return x instanceof Buf; }
+    static from(x, enc) { return new Buf(x); }
+    static alloc(n) { return new Buf(n); }
+    static concat(list) {
         var total = 0;
         for (var i = 0; i < list.length; i++) total += list[i].length;
-        var out = new Uint8Array(total);
+        var out = new Buf(total);
         var off = 0;
         for (var j = 0; j < list.length; j++) { out.set(list[j], off); off += list[j].length; }
-        return new Buf(out);
-    };
-    Buf.prototype.subarray = function (a, b) {
-        var r = Uint8Array.prototype.subarray.call(this, a, b === undefined ? this.length : b);
-        var nb = new Buf(r.length);
-        nb.set(r);
-        return nb;
-    };
-    Buf.prototype.slice = function (a, b) { return this.subarray(a, b); };
-    function dv(buf, off) { return new DataView(buf.buffer, buf.byteOffset + off); }
-    Buf.prototype.readUInt32LE = function (o) { return dv(this, o).getUint32(0, true); };
-    Buf.prototype.readInt32LE = function (o) { return dv(this, o).getInt32(0, true); };
-    Buf.prototype.writeUInt32LE = function (v, o) { dv(this, o).setUint32(0, v >>> 0, true); };
-    Buf.prototype.readFloatLE = function (o) { return dv(this, o).getFloat32(0, true); };
-    Buf.prototype.writeFloatLE = function (v, o) { dv(this, o).setFloat32(0, v, true); };
-    Buf.prototype.readDoubleLE = function (o) { return dv(this, o).getFloat64(0, true); };
-    Buf.prototype.toString = function (enc) {
+        return out;
+    }
+    // subarray/slice 用原生（species=Buf，返回 Buf 视图/拷贝）——不要覆写！
+    dv(off) { return new DataView(this.buffer, this.byteOffset + off); }
+    readUInt16LE(o) { return this.dv(o).getUint16(0, true); }
+    readUInt32LE(o) { return this.dv(o).getUint32(0, true); }
+    readInt32LE(o) { return this.dv(o).getInt32(0, true); }
+    writeUInt16LE(v, o) { this.dv(o).setUint16(0, v & 0xffff, true); }
+    writeUInt32LE(v, o) { this.dv(o).setUint32(0, v >>> 0, true); }
+    readFloatLE(o) { return this.dv(o).getFloat32(0, true); }
+    writeFloatLE(v, o) { this.dv(o).setFloat32(0, v, true); }
+    readDoubleLE(o) { return this.dv(o).getFloat64(0, true); }
+    toString(enc) {
         if (enc === 'latin1' || enc === 'binary') {
             var s = '';
             for (var i = 0; i < this.length; i++) s += String.fromCharCode(this[i]);
             return s;
         }
         return utf8Decode(this);
-    };
-    return Buf;
-})();
+    }
+}
+var __Buffer = Buf;
 
 var __b64Decode = function (s) {
     var CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     var table = {};
     for (var i = 0; i < CH.length; i++) table[CH[i]] = i;
-    s = String(s).replace(/[^A-Za-z0-9+/]/g, '');
+    // 先在 '=' 处截断再清理 —— 不能先把 '=' 剥掉再算长度，否则尾部 padding 组
+    // 会被当成满组，输出少 1~2 字节（zip 的 EOCD 正好在尾部，直接 EOCD not found）
+    s = String(s);
+    var eq = s.indexOf('=');
+    if (eq >= 0) s = s.slice(0, eq);
+    s = s.replace(/[^A-Za-z0-9+/]/g, '');
     var len = s.length;
-    var outLen = Math.floor(len / 4) * 3;
-    if (len >= 1 && s[len - 1] === '=') outLen--;
-    if (len >= 2 && s[len - 2] === '=') outLen--;
+    var rem = len % 4;
+    var outLen = ((len - rem) / 4) * 3 + (rem === 2 ? 1 : rem === 3 ? 2 : 0);
     var out = new Uint8Array(outLen);
     var o = 0, acc = 0, bits = 0;
     for (var j = 0; j < len; j++) {
@@ -2148,7 +2154,8 @@ var __b64Decode = function (s) {
             acc &= (1 << bits) - 1;
         }
     }
-    return out;
+    // 返回 Buf：zip.js 的 readUInt16LE 等 Buffer 方法依赖它（裸 Uint8Array 没有）
+    return new Buf(out);
 };
 
 var __b64Encode = function (u8) {
@@ -2164,8 +2171,8 @@ var __b64Encode = function (u8) {
 };
 
 var __mods = {};
-function __define(name, fn) { var m = { exports: {} }; fn(m, m.exports, function (p) { return __mods[String(p).replace('./', '')].exports; }); __mods[name] = m; }
-__define('postcard', function (module, exports, require) {
+function __define(name, fn) { var m = { exports: {} }; fn.call(m.exports, m, m.exports, function (p) { return __mods[String(p).replace('./', '')].exports; }, __Buffer); __mods[name] = m; }
+__define('postcard', function (module, exports, require, Buffer) {
 
 // Postcard 编解码（对齐 AidokuRunner 的 Swift 实现与 aidoku-rs 的 wire 格式）
 // 规则：struct = 字段序连续编码（无 key）；Option = 0x00/0x01+值；
@@ -2551,7 +2558,7 @@ module.exports = {
 
 
 });
-__define('zip', function (module, exports, require) {
+__define('zip', function (module, exports, require, Buffer) {
 
 // 最小 ZIP 读取器（.aix 源包）+ 纯 JS inflate（deflate 解压，puff 风格）
 'use strict';
@@ -2759,7 +2766,7 @@ module.exports = { inflate, readZip };
 
 
 });
-__define('html', function (module, exports, require) {
+__define('html', function (module, exports, require, Buffer) {
 
 // HTML 解析器 + CSS 选择器（jsoup/SwiftSoup 兼容子集）
 // DOM 节点：{type:'element'|'text'|'comment'|'data', tagName, attrs, children, parent}
@@ -3238,7 +3245,7 @@ module.exports = { parseHtml, parseDocument, Elements, elementText, ownText, res
 
 
 });
-__define('runtime', function (module, exports, require) {
+__define('runtime', function (module, exports, require, Buffer) {
 
 // Aidoku 源运行时（JS 宿主实现）——对齐 AidokuRunner.swift 的协议
 // 用法：const rt = await makeRuntime(wasmBytes, {net: httpSync, defaults: kvStore})

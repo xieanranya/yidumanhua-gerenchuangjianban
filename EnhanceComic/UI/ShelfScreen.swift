@@ -1,17 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 书架（v3 沉浸式）：头图是在读第一本的封面大图，导入按钮和网格悬浮在头图边缘。
-/// 原来库的那套导入/删除/进度全部保留，只换了外壳。
-struct ShelfScreen: View {
+/// 书库（v8 · Yomu 式重构）：大标题 + 库内搜索 + 分段 chips + 三档网格密度。
+/// 四个数据段：全部 / 本地漫画（导入的文件） / 网络收藏（跨源聚合收藏） / 历史（在线记录） / 下载。
+/// 原书架的导入 / 删除 / 进度 / 下载队列逻辑全部保留（文件名沿用 ShelfScreen.swift）。
+struct LibraryScreen: View {
 
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var ui: UiStore
     @Environment(\.appColors) private var c
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var dm = DownloadManager.shared
+    @ObservedObject private var favs = LocalFavorites.shared
 
-    @State private var shelfTab = 0
+    @State private var segment = 0        // 0 全部 / 1 本地漫画 / 2 网络收藏 / 3 历史 / 4 下载
+    @State private var searchText = ""
     @State private var historyTarget: OnlineRecord?
     @State private var picker: PickerKind?
     @State private var importing = false
@@ -20,61 +23,39 @@ struct ShelfScreen: View {
     @State private var pendingDelete: Book?
     @State private var problem: String?
     @State private var message: String?
-    @State private var filter = 0          // 0 全部 / 1 在读 / 2 未读
+    /// 网格密度：2 / 3 / 4 列（对应 Yomu 的捏合三档，实装成按钮档）
+    @AppStorage("lib.density") private var density = 3
 
-    private var readingList: [Book] {
-        store.books
-            .filter { $0.lastPage > 0 }
-            .sorted { ($0.lastReadAt ?? $0.addedAt) > ($1.lastReadAt ?? $1.addedAt) }
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private var unreadList: [Book] {
-        store.books.filter { $0.lastPage == 0 }
+    private var filteredBooks: [Book] {
+        let base = query.isEmpty ? store.books : store.books.filter { $0.title.lowercased().contains(query) }
+        return base.sorted { ($0.lastReadAt ?? $0.addedAt) > ($1.lastReadAt ?? $1.addedAt) }
     }
 
-    private func segBtn(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(on ? .white : c.fg2)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(on ? AnyShapeStyle(c.accent) : AnyShapeStyle(c.card))
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(on ? c.accent : c.border, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
+    private var filteredFavs: [FavItem] {
+        query.isEmpty ? favs.items : favs.items.filter { $0.title.lowercased().contains(query) }
     }
 
-    private var columns: [GridItem] {
-        // v6：漫画列表统一两列封面，用留白区分
-        Array(repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 12), count: 2)
+    private var filteredHistory: [OnlineRecord] {
+        query.isEmpty ? ui.history : ui.history.filter { $0.title.lowercased().contains(query) }
+    }
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 10), count: max(2, min(4, density)))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // 品牌头（v4）：紧凑光晕，头图里永远不出现封面
-                PageTopBar(
-                    title: "书架",
-                    trailing: AnyView(GlassCircleButton(glyph: .search) { picker = .files })
-                )
-
-                // 收藏（本地书） / 历史（在线记录） / 下载 分段切换
-                HStack(spacing: 8) {
-                    segBtn("收藏 · 本地", on: shelfTab == 0) { shelfTab = 0 }
-                    segBtn("历史 · 在线", on: shelfTab == 1) { shelfTab = 1 }
-                    segBtn("下载", on: shelfTab == 2) { shelfTab = 2 }
+                libraryHeader
+                libSearchBar
+                segmentChips
+                if segment != 4 {
+                    countAndDensity
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 6)
-
-                actions
-                    .padding(.horizontal, 18)
-                    .padding(.top, 6)
 
                 if importing {
                     importingCard
@@ -82,68 +63,15 @@ struct ShelfScreen: View {
                         .padding(.top, 10)
                 }
 
-                if shelfTab == 2 {
-                    downloadList
-                } else if shelfTab == 1 {
-                    // 历史：在线阅读记录（两列封面 + 来源与章节）
-                    if ui.history.isEmpty {
-                        emptyState
-                    } else {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                            ForEach(ui.history) { rec in
-                                Button {
-                                    historyTarget = rec
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        RemoteCover(url: rec.cover, title: rec.title, seed: rec.comicId.hashValue)
-                                            .aspectRatio(3 / 4, contentMode: .fit)
-                                        Text(rec.title)
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(c.fg)
-                                            .lineLimit(1)
-                                            .padding(.top, 7)
-                                        Text("\(rec.sourceName) · \(rec.epTitle.isEmpty ? "已读" : rec.epTitle)")
-                                            .font(.system(size: 9.5))
-                                            .foregroundColor(c.fg3)
-                                            .lineLimit(1)
-                                            .padding(.top, 2)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 26)
-                    }
-                } else if store.books.isEmpty {
-                    if !importing {
-                        emptyState
-                    }
-                } else {
-                    // 在读 / 未读 两组（原型定稿）
-                    if !readingList.isEmpty {
-                        SectionHeader(title: "在读 · \(readingList.count) 本", inset: false)
-                            .padding(.horizontal, 18)
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                            ForEach(readingList) { book in
-                                bookCard(book)
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                    }
-                    if !unreadList.isEmpty {
-                        SectionHeader(title: "未读 · \(unreadList.count) 本", inset: false)
-                            .padding(.horizontal, 18)
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                            ForEach(unreadList) { book in
-                                bookCard(book)
-                            }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 26)
-                    }
+                switch segment {
+                case 4: downloadList
+                case 3: historySection
+                case 2: favsSection
+                case 1: localSection
+                default: allSection
                 }
             }
+            .padding(.bottom, 26)
         }
         .background(c.bg.ignoresSafeArea())
         .navigationDestination(
@@ -219,116 +147,233 @@ struct ShelfScreen: View {
         }
     }
 
+    // ══════════════════════ 头部 ══════════════════════
+
+    private var libraryHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("书库")
+                .font(.system(size: 30, weight: .heavy))
+                .foregroundColor(c.fg)
+                .padding(.horizontal, 18)
+            Text(subline)
+                .font(.system(size: 11))
+                .foregroundColor(c.fg3)
+                .padding(.horizontal, 18)
+                .padding(.top, 3)
+        }
+        .padding(.top, safeTop() + 8)
+        .padding(.bottom, 10)
+    }
+
     private var subline: String {
         // 版本号是用户确认装没装上的唯一方式，必须一直显示
-        let head = store.books.isEmpty ? "本地书库还是空的" : "本地书库 · \(store.books.count) 本"
+        let total = store.books.count + favs.items.count
+        let head = total == 0 ? "书库还是空的" : "\(total) 项收藏"
         return head + " · " + appVersionText()
     }
 
-    private var actions: some View {
+    private var libSearchBar: some View {
         HStack(spacing: 8) {
-            MiniButton(text: "导入漫画", accent: true) {
-                problem = nil
-                picker = .files
-            }
-            MiniButton(text: "导入文件夹") {
-                problem = nil
-                picker = .folder
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                Chip(text: "全部 \(store.books.count)", selected: filter == 0) { filter = 0 }
-                Chip(text: "在读 \(store.books.filter { $0.lastPage > 0 }.count)", selected: filter == 1) { filter = 1 }
-                Chip(text: "未读 \(store.books.filter { $0.lastPage == 0 }.count)", selected: filter == 2) { filter = 2 }
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-        }
-    }
-
-    private var importingCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(importNote.isEmpty ? "正在导入，请稍候…" : importNote)
-                .font(.system(size: 11.5))
-                .foregroundColor(c.fg2)
-                .lineLimit(2)
-            ProgressView().progressViewStyle(.linear).tint(c.accent)
-        }
-        .padding(13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(c.card2)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    /// 常驻的错误条。必须手动关掉，不能自动消失 —— 3.6 秒的 toast 在被选择器
-    /// 盖住时等于没有，用户只会看到「点了没反应」。
-    private func problemBanner(_ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                GlyphView(glyph: .spark, tint: c.bad, size: 13, strokeWidth: 1.8)
-                Text("导入未完成")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(c.fg)
-                Spacer(minLength: 6)
+            GlyphView(glyph: .search, tint: c.fg3, size: 14, strokeWidth: 1.6)
+            TextField("搜索书库", text: $searchText)
+                .font(.system(size: 13.5))
+                .foregroundColor(c.fg)
+                .accentColor(c.accent)
+            if !searchText.isEmpty {
                 Button {
-                    withAnimation { problem = nil }
+                    searchText = ""
                 } label: {
-                    GlyphView(glyph: .more, tint: c.fg3, size: 12, strokeWidth: 1.8)
+                    GlyphView(glyph: .more, tint: c.fg3, size: 13, strokeWidth: 1.6)
                         .rotationEffect(.degrees(45))
-                        .padding(6)
-                        .contentShape(Rectangle())
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
             }
-            Text(text)
-                .font(.system(size: 11.5))
-                .foregroundColor(c.fg2)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("原文件还在原处，没有被动过。")
-                .font(.system(size: 10))
-                .foregroundColor(c.fg3)
         }
-        .padding(13)
-        .background(c.card2)
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(c.bad.opacity(0.4), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(c.chip)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(.horizontal, 18)
+        .padding(.bottom, 8)
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            GlyphView(glyph: .shelf, tint: c.fg3, size: 38, strokeWidth: 1.3)
-            Text("书架还是空的")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(c.fg)
-            Text("支持 ZIP / CBZ / RAR / CBR / 7Z / CB7 / TAR / PDF，\n也可以直接导入一个装满图片的文件夹。")
-                .font(.system(size: 11.5))
-                .foregroundColor(c.fg3)
-                .multilineTextAlignment(.center)
-            VStack(spacing: 3) {
-                Text("导入没反应的话")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(c.fg2)
-                Text("打开「文件」App → 我的 iPhone → 画质漫画，\n把压缩包放进去，回到这里会自动收进书架。")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(c.fg3)
-                    .multilineTextAlignment(.center)
+    private var segmentChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                Chip(text: "全部", selected: segment == 0) { segment = 0 }
+                Chip(text: "本地漫画 \(store.books.count)", selected: segment == 1) { segment = 1 }
+                Chip(text: "网络收藏 \(favs.items.count)", selected: segment == 2) { segment = 2 }
+                Chip(text: "历史 \(ui.history.count)", selected: segment == 3) { segment = 3 }
+                Chip(text: "下载", selected: segment == 4) { segment = 4 }
+                Chip(text: "＋ 导入", selected: false) {
+                    problem = nil
+                    picker = .files
+                }
             }
-            .padding(.top, 4)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 2)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 30)
-        .padding(.top, 54)
-        .padding(.bottom, 40)
+        .frame(height: 38)
+        .padding(.bottom, 4)
     }
+
+    private var countAndDensity: some View {
+        HStack {
+            Text(countText)
+                .font(.system(size: 12))
+                .foregroundColor(c.fg3)
+            Spacer(minLength: 0)
+            densitySwitcher
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    private var countText: String {
+        switch segment {
+        case 1: return "本地漫画 \(filteredBooks.count) 本"
+        case 2: return "网络收藏 \(filteredFavs.count) 部"
+        case 3: return "历史 \(filteredHistory.count) 条"
+        default: return "共 \(filteredBooks.count + filteredFavs.count) 项"
+        }
+    }
+
+    /// 三档密度（对应 Yomu 的捏合缩放；实装成按钮档，2 / 3 / 4 列）
+    private var densitySwitcher: some View {
+        HStack(spacing: 2) {
+            densityBtn("▦", 2)
+            densityBtn("◫", 3)
+            densityBtn("☰", 4)
+        }
+        .padding(3)
+        .background(c.chip)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func densityBtn(_ glyph: String, _ n: Int) -> some View {
+        Button {
+            density = n
+        } label: {
+            Text(glyph)
+                .font(.system(size: 12))
+                .foregroundColor(density == n ? c.accent : c.fg3)
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(density == n ? c.card2 : .clear)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // ══════════════════════ 数据段 ══════════════════════
+
+    /// 全部 = 本地漫画 + 网络收藏 两块上下排
+    @ViewBuilder
+    private var allSection: some View {
+        if filteredBooks.isEmpty && filteredFavs.isEmpty {
+            emptyState
+        } else {
+            if !filteredBooks.isEmpty {
+                SectionHeader(title: "本地漫画 · \(filteredBooks.count)", inset: false)
+                    .padding(.horizontal, 18)
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(filteredBooks) { book in
+                        bookCard(book)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, filteredFavs.isEmpty ? 0 : 16)
+            }
+            if !filteredFavs.isEmpty {
+                SectionHeader(title: "网络收藏 · \(filteredFavs.count)", inset: false)
+                    .padding(.horizontal, 18)
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(filteredFavs) { item in
+                        favCard(item)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+            }
+            importButtons
+                .padding(.horizontal, 18)
+                .padding(.top, 2)
+        }
+    }
+
+    /// 本地漫画：在读 / 未读 两组（书架时代定稿的分组保留）
+    @ViewBuilder
+    private var localSection: some View {
+        let reading = filteredBooks.filter { $0.lastPage > 0 }
+        let unread = filteredBooks.filter { $0.lastPage == 0 }
+        if filteredBooks.isEmpty {
+            emptyState
+        } else {
+            if !reading.isEmpty {
+                SectionHeader(title: "在读 · \(reading.count) 本", inset: false)
+                    .padding(.horizontal, 18)
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(reading) { book in
+                        bookCard(book)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+            if !unread.isEmpty {
+                SectionHeader(title: "未读 · \(unread.count) 本", inset: false)
+                    .padding(.horizontal, 18)
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(unread) { book in
+                        bookCard(book)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+            importButtons
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+        }
+    }
+
+    @ViewBuilder
+    private var favsSection: some View {
+        if filteredFavs.isEmpty {
+            VStack(spacing: 10) {
+                EmptyHint(title: "还没有网络收藏", message: "在线漫画详情页点 ♥ 收藏后出现在这里，跨源聚合、不依赖源站登录。", glyph: .heart)
+                importButtons
+                    .padding(.horizontal, 30)
+            }
+            .padding(.top, 30)
+        } else {
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                ForEach(filteredFavs) { item in
+                    favCard(item)
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        if filteredHistory.isEmpty {
+            EmptyHint(title: "还没有在线阅读记录", message: "在线漫画读到哪都记在这里，点开直接跳回上次的话。", glyph: .bookmark)
+                .padding(.top, 30)
+        } else {
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                ForEach(filteredHistory) { rec in
+                    historyCard(rec)
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+    }
+
+    // ══════════════════════ 卡片 ══════════════════════
 
     private func bookCard(_ book: Book) -> some View {
         let progress = book.pageCount > 0
@@ -396,6 +441,171 @@ struct ShelfScreen: View {
         .onLongPressGesture { pendingDelete = book }
     }
 
+    /// 网络收藏卡：封面 + 标题 + 来源
+    private func favCard(_ item: FavItem) -> some View {
+        NavigationLink {
+            DetailView(work: favWork(item))
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                RemoteCover(url: item.cover, title: item.title, seed: item.comicId.hashValue)
+                    .aspectRatio(0.72, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(c.border, lineWidth: 0.5)
+                    )
+                Text(item.title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(c.fg)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(item.sourceName)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(c.fg3)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 历史卡：封面 + 标题 + 来源 · 章节
+    private func historyCard(_ rec: OnlineRecord) -> some View {
+        Button {
+            historyTarget = rec
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                RemoteCover(url: rec.cover, title: rec.title, seed: rec.comicId.hashValue)
+                    .aspectRatio(0.72, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(c.border, lineWidth: 0.5)
+                    )
+                Text(rec.title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(c.fg)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(rec.sourceName) · \(rec.epTitle.isEmpty ? "已读" : rec.epTitle)")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(c.fg3)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func favWork(_ f: FavItem) -> Work {
+        let entry = WorkEntry(
+            sourceKey: f.sourceKey,
+            sourceName: f.sourceName,
+            comicId: f.comicId,
+            title: f.title,
+            cover: f.cover
+        )
+        return Work(norm: normalizeTitle(f.title), title: f.title, cover: f.cover, entries: [entry])
+    }
+
+    // ══════════════════════ 导入 / 下载（原书架逻辑） ══════════════════════
+
+    private var importButtons: some View {
+        HStack(spacing: 8) {
+            MiniButton(text: "导入漫画", accent: true) {
+                problem = nil
+                picker = .files
+            }
+            MiniButton(text: "导入文件夹") {
+                problem = nil
+                picker = .folder
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var importingCard: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(importNote.isEmpty ? "正在导入，请稍候…" : importNote)
+                .font(.system(size: 11.5))
+                .foregroundColor(c.fg2)
+                .lineLimit(2)
+            ProgressView().progressViewStyle(.linear).tint(c.accent)
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(c.card2)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// 常驻的错误条。必须手动关掉，不能自动消失 —— 3.6 秒的 toast 在被选择器
+    /// 盖住时等于没有，用户只会看到「点了没反应」。
+    private func problemBanner(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                GlyphView(glyph: .spark, tint: c.bad, size: 13, strokeWidth: 1.8)
+                Text("导入未完成")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(c.fg)
+                Spacer(minLength: 6)
+                Button {
+                    withAnimation { problem = nil }
+                } label: {
+                    GlyphView(glyph: .more, tint: c.fg3, size: 12, strokeWidth: 1.8)
+                        .rotationEffect(.degrees(45))
+                        .padding(6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundColor(c.fg2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("原文件还在原处，没有被动过。")
+                .font(.system(size: 10))
+                .foregroundColor(c.fg3)
+        }
+        .padding(13)
+        .background(c.card2)
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(c.bad.opacity(0.4), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(.horizontal, 18)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            GlyphView(glyph: .shelf, tint: c.fg3, size: 38, strokeWidth: 1.3)
+            Text("书库还是空的")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(c.fg)
+            Text("支持 ZIP / CBZ / RAR / CBR / 7Z / CB7 / TAR / PDF，\n也可以直接导入一个装满图片的文件夹。")
+                .font(.system(size: 11.5))
+                .foregroundColor(c.fg3)
+                .multilineTextAlignment(.center)
+            VStack(spacing: 3) {
+                Text("导入没反应的话")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(c.fg2)
+                Text("打开「文件」App → 我的 iPhone → 画质漫画，\n把压缩包放进去，回到这里会自动收进书库。")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(c.fg3)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, 4)
+            importButtons
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.top, 44)
+        .padding(.bottom, 40)
+    }
+
     // MARK: - 下载段（在线书离线队列）
 
     private func downloadedBook(_ task: DownloadManager.DownloadTask) -> Book? {
@@ -417,7 +627,8 @@ struct ShelfScreen: View {
     @ViewBuilder
     private var downloadList: some View {
         if dm.tasks.isEmpty {
-            emptyState
+            EmptyHint(title: "没有下载任务", message: "在线漫画详情页里点「下载」，整话离线后在这里看。", glyph: .down)
+                .padding(.top, 30)
         } else {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(dm.tasks) { task in
@@ -513,7 +724,6 @@ struct ShelfScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 8)
-            .padding(.bottom, 26)
         }
     }
 

@@ -72,6 +72,7 @@ struct AppRootView: View {
             .tag(AppTab.more)
         }
         .tint(colors.accent)
+        .environment(\.appColors, colors)
         .background(colors.bg.ignoresSafeArea())
         // 全局唯一的状态栏控制器：沉浸头图页可见时白字压图
         .background(StatusBarLightController(light: ui.statusBarLight))

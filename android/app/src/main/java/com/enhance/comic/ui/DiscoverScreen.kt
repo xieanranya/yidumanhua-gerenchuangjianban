@@ -618,27 +618,3 @@ private fun SearchField(
         }
     }
 }
-
-/** 顶部一颗小号的「源」标签，详情页和网格脚注共用。 */
-@Composable
-fun SourceBadge(name: String, logged: Boolean) {
-    val c = LocalColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = c.fg3, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (logged) {
-            Spacer(Modifier.width(4.dp))
-            Text("已登录", color = c.ok, fontSize = 9.sp)
-        }
-    }
-}
-
-/** 供「我的 → 阅读设置」直接复用阅读器的设置面板时用的占位说明。 */
-@Composable
-fun SettingsHintRow(label: String, value: String) {
-    val c = LocalColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = c.fg, fontSize = 13.5.sp, fontWeight = FontWeight.Normal)
-        Spacer(Modifier.weight(1f))
-        Text(value, color = c.fg3, fontSize = 11.5.sp)
-    }
-}

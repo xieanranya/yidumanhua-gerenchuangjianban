@@ -22,28 +22,11 @@ android {
         }
     }
 
-    // 固定签名：密钥随项目走，任何机器、任何次构建都是同一把 key，
-    // 这样新版本可以直接覆盖安装，不需要先卸载（数据也不会丢）。
-    signingConfigs {
-        create("stable") {
-            storeFile = rootProject.file("key/enhancecomic.jks")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-        }
-    }
-
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("stable")
-        }
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("stable")
+            // 签名密钥保存在仓库外；release 默认输出未签名 APK。
         }
     }
 

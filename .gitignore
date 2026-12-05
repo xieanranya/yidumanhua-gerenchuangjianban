@@ -3,3 +3,11 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 .DS_Store
+
+dist/
+*.ipa
+*.jks
+*.keystore
+
+src-engine/bundle.js
+src-engine/prelude.js

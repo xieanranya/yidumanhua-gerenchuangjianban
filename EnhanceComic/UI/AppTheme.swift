@@ -169,76 +169,6 @@ extension View {
     func appTint(_ c: AppColors) -> some View { self.tint(c.accent) }
 }
 
-// ================================================================== v3 沉浸式头图
-//
-// 视觉规则（网页版交互稿 ui-preview/v3-interactive.html）：
-//   封面大图一直铺到状态栏后面，白色大标题压图，内容卡片悬浮在头图边缘，
-//   头图底部渐变融进内容底色。上滚时图比内容滚得慢（视差下沉），标题随之淡出。
-
-/// 沉浸头图。宿主 ScrollView 必须挂：
-///   `.coordinateSpace(name: "immersiveScroll")` + `.ignoresSafeArea(edges: .top)`
-struct ImmersiveHeader<Background: View>: View {
-
-    let title: String
-    var subtitle: String? = nil
-    /// 头图高度。放在 subtitle 后面是为了让 memberwise init 的参数顺序是
-    /// title / subtitle / height —— 调用处绝大多数不传 height。
-    var height: CGFloat = 286
-    @ViewBuilder let background: () -> Background
-
-    @Environment(\.appColors) private var c
-
-    var body: some View {
-        GeometryReader { geo in
-            let minY = geo.frame(in: .named("immersiveScroll")).minY
-            let stretch = max(0, minY)            // 下拉：头图跟着手指拉长
-            let sink = max(0, -minY)              // 上滚的滚动量
-            let drift = min(sink * 0.42, 56)      // 图比内容滚得慢，最多沉 56pt
-            ZStack(alignment: .bottomLeading) {
-                background()
-                    // 底料多留 64pt：上滚下沉时图顶永远不会露进视口，不会出现缝
-                    .frame(width: geo.size.width, height: height + stretch + 64)
-                    .clipped()
-                    .offset(y: -stretch + drift)
-
-                // 固定遮罩（不跟视差）：顶部压暗保证状态栏可读，底部融进内容底色
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.40), location: 0),
-                        .init(color: .black.opacity(0.15), location: 0.30),
-                        .init(color: .clear, location: 0.50),
-                        .init(color: fadeColor, location: 0.98),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 29, weight: .bold))
-                        .foregroundColor(.white)
-                        .tracking(-0.7)
-                        .shadow(color: .black.opacity(0.5), radius: 9, y: 2)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.85))
-                            .shadow(color: .black.opacity(0.4), radius: 5, y: 1)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 50)
-                .opacity(1 - min(1 as CGFloat, sink / 150))
-            }
-            .frame(width: geo.size.width, height: height, alignment: .bottom)
-        }
-        .frame(height: height)
-    }
-
-    /// 头图底部融进的内容底色：夜里纯黑、白天浅灰
-    private var fadeColor: Color { c.dark ? .black : Color(hex: 0xF4F4F7) }
-}
-
 /// 头图上的毛玻璃圆钮（搜索 / 返回 / 账号）。
 struct GlassCircleLabel: View {
     let glyph: Glyph
@@ -259,55 +189,6 @@ struct GlassCircleButton: View {
             GlassCircleLabel(glyph: glyph)
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// 头图的氛围背景（Apple Music 式）：封面大图放大 + 高斯模糊 + 压暗，
-/// 只留色彩和光影——比纯渐变有内容感，又不会让封面上的文字跟标题打架。
-/// 封面没加载 / 没有封面时就是底下的渐变。
-struct AmbientCover: View {
-    var url: String = ""
-    var localImage: UIImage? = nil
-    let seed: Int
-    let colors: [Color]
-
-    @Environment(\.appColors) private var c
-
-    var body: some View {
-        ZStack {
-            ImmersivePoster(colors: colors)
-            let cover: AnyView? = {
-                if let localImage {
-                    return AnyView(Image(uiImage: localImage).resizable().scaledToFill())
-                }
-                if !url.isEmpty {
-                    return AnyView(RemoteImage(url: url, contentMode: .fill, maxPixel: 320))
-                }
-                return nil
-            }()
-            if let cover {
-                cover
-                    .blur(radius: 26)
-                    .scaleEffect(1.14)          // 模糊会把边缘淡出去，放大补边
-                    .overlay(ImmersivePoster(colors: colors).opacity(0.38))  // 压住色调，标题保持可读
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-}
-
-/// 线路的氛围渐变（没有真封面时兜底）：斜向渐变 + 右上高光，跟封面图一个气质。
-struct ImmersivePoster: View {
-    let colors: [Color]
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(
-                colors: [Color.white.opacity(0.30), Color.white.opacity(0.0)],
-                center: UnitPoint(x: 0.74, y: 0.06),
-                startRadius: 0, endRadius: 330
-            )
-        }
     }
 }
 

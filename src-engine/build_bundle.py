@@ -5,7 +5,6 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "bundle.js")
-MANIFEST = os.path.join(HERE, "bundle_sources.json")
 
 # 固定源：key -> 文件（顺序即 UI 里的显示顺序）
 FIXED = [
@@ -17,10 +16,8 @@ FIXED = [
     ("ehentai", "ehentai.js"),
     ("htmanga", "wnacg.js"),
 ]
-# 可选源：和固定源一样会注册进来（UI 里能开关/排序）
-# 1.9.17 按用户要求删掉 baozi(包子漫画)/zaimanhua(再漫画)/comick/mxs(漫小肆)/goda(GoDa漫画)。
-# 1.9.104 按用户要求删掉 nhentai（站点改版后外部 WebView 拿不到登录态，反复修不好）。
-# 脚本移到 vendor/_unused/，不打包也就不会出现在源列表里。
+# 可选源：和固定源一样会注册进来（UI 里能开关/排序）。
+# 已下线的源不打包，也不在仓库中保留脚本。
 EXTRA = [
     ("mh18", "mh18.js"),
 ]

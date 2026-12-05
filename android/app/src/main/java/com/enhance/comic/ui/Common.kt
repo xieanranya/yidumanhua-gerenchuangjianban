@@ -258,32 +258,6 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 封面占位：真封面没出来之前就是一块按书名取色的渐变，不显示灰色空框。 */
-@Composable
-fun CoverBox(
-    seed: Int,
-    title: String,
-    modifier: Modifier = Modifier,
-    radius: Dp = 8.dp,
-    fontSize: Float = 21f,
-) {
-    val c = LocalColors.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(radius))
-            .background(coverBrush(seed, c.dark)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = title.take(2),
-            color = placeholderInk(c.dark),
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
-    }
-}
-
 /** 网格里的书：封面 + 两行标题 + 一行脚注。 */
 @Composable
 fun ComicCell(
@@ -512,100 +486,6 @@ fun ContinueCard(
 val GridGap = 9.dp
 val GridGapV = 11.dp
 
-/**
- * Aidoku 式「继续阅读」横排大卡：大封面 + 底部阅读进度条 + 标题/页码。
- * 首页横向滚动展示最近在读的几本（以前只有一张单行卡）。
- */
-@Composable
-fun ContinueCardLarge(
-    width: Dp,
-    seed: Int,
-    title: String,
-    meta: String,
-    progress: Float,
-    onClick: () -> Unit,
-    coverBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
-    coverUrl: String? = null,
-) {
-    val c = LocalColors.current
-    Column(
-        modifier = Modifier
-            .width(width)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.72f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(coverBrush(seed, c.dark)),
-        ) {
-            when {
-                coverBitmap != null -> Image(
-                    bitmap = coverBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                !coverUrl.isNullOrBlank() -> RemoteImage(
-                    url = coverUrl,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                else -> Text(
-                    title.take(2),
-                    color = placeholderInk(c.dark),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-            // 底部细进度条（白底黑字上很容易读）：已读比例
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Color(0x66000000))
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x40FFFFFF)),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(c.accent),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            title,
-            color = c.fg,
-            fontSize = 11.5.sp,
-            lineHeight = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(1.dp))
-        Text(
-            meta,
-            color = c.fg3,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
 val GridPad = 18.dp
 
 /** 本地封面（导入时缓存的 jpg）在后台线程解出来；null 表示走渐变占位。 */

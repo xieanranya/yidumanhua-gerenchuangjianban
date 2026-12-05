@@ -709,11 +709,6 @@ class SourceEngine private constructor(private val app: Context) {
         }
     }
 
-    private fun callSyncBlocking(method: String, vararg args: String): String {
-        // 仅在 JS 线程上被 htmanga_state 之类调用；此时 WebView 正忙，读缓存值即可
-        return "[]"
-    }
-
     private fun unquote(raw: String): String {
         if (raw.isEmpty() || raw == "null") return ""
         return runCatching {

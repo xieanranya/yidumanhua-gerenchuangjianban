@@ -5,11 +5,11 @@ iOS 端在仓库根目录（`EnhanceComic.xcodeproj`）。**两端版本号必�
 
 | | versionName | versionCode |
 |---|---|---|
-| Android | `1.9.4` | `15` |
-| iOS | `1.9.4` | `15` |
+| Android | `1.9.119` | `130` |
+| iOS | `1.9.119` | `130` |
 
 > 版本号只增不减。**不要写 `1.10`** —— 字符串比较里 `"1.10" < "1.9"`，国产 ROM 安装器会判成降级，
-> 报「版本不匹配」，必须卸载才能装。宁可写 `1.9.5`。书架标题下会显示 `v1.9.4 (15)`，
+> 报「版本不匹配」，必须卸载才能装。宁可写 `1.9.120`。书架标题下会显示 `v1.9.119 (130)`，
 > 这是确认「到底装上没装上」的唯一可靠方式。
 
 ## 构建
@@ -20,18 +20,14 @@ export ANDROID_HOME=<Android SDK，compileSdk 37，build-tools 37.0.0>
 ./gradlew :app:assembleRelease
 ```
 
-产物 `app/build/outputs/apk/release/app-release.apk`，交付用 release 包（debug 包体积大且有额外校验）。
+产物 `app/build/outputs/apk/release/app-release-unsigned.apk`，发布前需要在仓库外完成签名。
 
-## 签名（重要，不可更换）
+## 签名
 
-`key/enhancecomic.jks` 从 v0.1 起一直沿用，别名 `androiddebugkey`，密码 `android`。
-证书指纹 SHA-256：
+源码仓库不保存 `.jks`、密码或证书配置。debug 构建使用本机默认 debug 签名；release 构建输出未签名 APK，
+由发布流程使用仓库外的密钥签名。
 
-```
-D5:08:4C:AF:65:DD:0D:A0:CB:7C:E7:98:26:E8:23:B5:E1:52:59:1A:BA:10:8F:31:89:AF:27:2B:D8:9F:A4:2D
-```
-
-**换了密钥，已装的机器就只能卸载重装，书库和阅读进度全丢。** 换机器编译时把 `key/` 目录拷过去即可。
+**更换证书后，旧版本不能直接覆盖安装；卸载重装会清除书库和阅读进度。**
 
 ## 代码结构
 

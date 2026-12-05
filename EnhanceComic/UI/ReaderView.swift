@@ -25,6 +25,7 @@ struct ReaderView: View {
     @Environment(\.displayScale) private var displayScale
 
     @State private var session: BookSession?
+    @State private var engine: ReaderPageEngine?
     @State private var refs: [PageRef] = []
     @State private var index = 0
     @State private var failed = false
@@ -235,16 +236,16 @@ struct ReaderView: View {
         let prevOffset: CGFloat = rtl ? size.width : -size.width
 
         return ZStack {
-            if let session {
+            if let engine {
                 if refs.indices.contains(index - span) {
-                    unitView(start: index - span, span: span, session: session, size: size)
+                    unitView(start: index - span, span: span, engine: engine, size: size)
                         .offset(x: prevOffset)
                 }
                 if refs.indices.contains(index) {
-                    unitView(start: index, span: span, session: session, size: size)
+                    unitView(start: index, span: span, engine: engine, size: size)
                 }
                 if refs.indices.contains(index + span) {
-                    unitView(start: index + span, span: span, session: session, size: size)
+                    unitView(start: index + span, span: span, engine: engine, size: size)
                         .offset(x: nextOffset)
                 }
             }
@@ -270,30 +271,30 @@ struct ReaderView: View {
     }
 
     @ViewBuilder
-    private func unitView(start: Int, span: Int, session: BookSession, size: CGSize) -> some View {
+    private func unitView(start: Int, span: Int, engine: ReaderPageEngine, size: CGSize) -> some View {
         if span == 2, refs.indices.contains(start), refs.indices.contains(start + 1) {
             let left = store.prefs.rightToLeft ? refs[start + 1] : refs[start]
             let right = store.prefs.rightToLeft ? refs[start] : refs[start + 1]
             HStack(spacing: 0) {
-                pageCell(left, session: session, viewport: size, cellWidth: size.width / 2)
-                pageCell(right, session: session, viewport: size, cellWidth: size.width / 2)
+                pageCell(left, engine: engine, viewport: size, cellWidth: size.width / 2)
+                pageCell(right, engine: engine, viewport: size, cellWidth: size.width / 2)
             }
             .frame(width: size.width, height: size.height)
             .clipped()
         } else if refs.indices.contains(start) {
-            pageCell(refs[start], session: session, viewport: size, cellWidth: size.width)
+            pageCell(refs[start], engine: engine, viewport: size, cellWidth: size.width)
         }
     }
 
     private func pageCell(
         _ ref: PageRef,
-        session: BookSession,
+        engine: ReaderPageEngine,
         viewport: CGSize,
         cellWidth: CGFloat
     ) -> some View {
         let target = pageTarget(ref: ref, viewport: viewport, cellWidth: cellWidth)
         return PageContent(
-            session: session,
+            engine: engine,
             ref: ref,
             settings: store.enhance,
             crop: store.prefs.autoCropWhiteBorders,
@@ -511,9 +512,9 @@ struct ReaderView: View {
     @ViewBuilder
     private func cell(ref: PageRef, position: Int, size: CGSize, vertical: Bool) -> some View {
         let aspect = displayAspect(ref)
-        if let session {
+        if let engine {
             PageContent(
-                session: session,
+                engine: engine,
                 ref: ref,
                 settings: store.enhance,
                 crop: store.prefs.autoCropWhiteBorders,
@@ -902,6 +903,7 @@ struct ReaderView: View {
             return
         }
         session = opened
+        engine = ReaderPageEngine(session: opened)
         bookmarks = book.bookmarks
         bookmarkNames = book.bookmarkNames
 
@@ -992,7 +994,7 @@ struct ReaderView: View {
     /// Decodes the next couple of pages in the background so a flick does not land on a
     /// spinner. Serial + low priority, so the page on screen always wins the CPU.
     private func prefetchAhead(from position: Int) {
-        guard let session, !scanning, refs.count > 1 else { return }
+        guard let engine, !scanning, refs.count > 1 else { return }
         let size = viewSize
         guard size.width > 1, size.height > 1 else { return }
         let vertical = store.prefs.readingMode == .vertical
@@ -1014,7 +1016,7 @@ struct ReaderView: View {
             let width = vertical
                 ? size.width * scale
                 : size.height * ref.aspect * scale
-            if session.isRendered(
+            if engine.isRendered(
                 at: ref.index,
                 maxWidth: width,
                 settings: settings,
@@ -1023,7 +1025,7 @@ struct ReaderView: View {
                 rightToLeft: rtl
             ) { continue }
             pagePrefetchQueue.async {
-                _ = session.render(
+                _ = engine.render(
                     at: ref.index,
                     maxWidth: width,
                     settings: settings,
@@ -1231,7 +1233,7 @@ private struct BlueLightLayer: View {
 /// One decoded + enhanced page. Reloads when the page or the settings change.
 private struct PageContent: View {
 
-    let session: BookSession
+    let engine: ReaderPageEngine
     let ref: PageRef
     let settings: EnhanceSettings
     let crop: Bool
@@ -1246,7 +1248,7 @@ private struct PageContent: View {
     @State private var attempt = 0
 
     init(
-        session: BookSession,
+        engine: ReaderPageEngine,
         ref: PageRef,
         settings: EnhanceSettings,
         crop: Bool,
@@ -1254,7 +1256,7 @@ private struct PageContent: View {
         rightToLeft: Bool,
         fill: Bool = false
     ) {
-        self.session = session
+        self.engine = engine
         self.ref = ref
         self.settings = settings
         self.crop = crop
@@ -1265,7 +1267,7 @@ private struct PageContent: View {
         // in the render cache shows its image in the very same frame instead of flashing a
         // spinner and decoding again.
         _image = State(
-            initialValue: session.cachedRender(
+            initialValue: engine.cachedRender(
                 at: ref.index,
                 maxWidth: maxWidth,
                 settings: settings,
@@ -1309,7 +1311,7 @@ private struct PageContent: View {
         }
         .task(id: cacheKey) {
             // Recycled cells whose page is still cached answer immediately.
-            if let hit = self.session.cachedRender(
+            if let hit = self.engine.cachedRender(
                 at: self.ref.index,
                 maxWidth: self.maxWidth,
                 settings: self.settings,
@@ -1328,12 +1330,12 @@ private struct PageContent: View {
             let rightToLeft = self.rightToLeft
             let maxWidth = self.maxWidth
             let ref = self.ref
-            let session = self.session
+            let engine = self.engine
 
             let result = await Task.detached(priority: .userInitiated) { () -> CGImage? in
                 // Decode + enhance + crop in one go, and keep the result: coming back to a
                 // page then costs nothing at all.
-                session.render(
+                engine.render(
                     at: ref.index,
                     maxWidth: maxWidth,
                     settings: settings,

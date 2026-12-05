@@ -2,8 +2,6 @@ package com.enhance.comic.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import android.graphics.Bitmap
-import android.graphics.RectF
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -55,6 +53,8 @@ import com.enhance.comic.VolumeKeyBridge
 import com.enhance.comic.data.BookSession
 import com.enhance.comic.data.BookStore
 import com.enhance.comic.data.Chapter
+import com.enhance.comic.engine.reader.LocalBookPageSource
+import com.enhance.comic.engine.reader.PageSourceProvider
 import com.enhance.comic.model.Book
 import com.enhance.comic.model.PageRef
 import com.enhance.comic.model.ReaderPrefs
@@ -114,19 +114,7 @@ fun ReaderScreen(
         buildPageRefs(aspects, prefs.splitWidePages)
     }
     val provider: PageProvider? = remember(session) {
-        val s = session
-        if (s == null) {
-            null
-        } else {
-            object : PageProvider {
-                override val pageCount: Int get() = s.pageCount
-                override fun aspectOf(pageIndex: Int): Float = s.aspectOf(pageIndex)
-                override fun displayAspect(pageIndex: Int): Float = s.displayAspectOf(pageIndex)
-                override fun cropOf(pageIndex: Int): RectF? = s.cropOf(pageIndex)
-                override fun decode(pageIndex: Int, targetWidth: Int): Bitmap? =
-                    s.decode(pageIndex, targetWidth)
-            }
-        }
+        session?.let { PageSourceProvider(LocalBookPageSource(it)) }
     }
 
     val viewRef = remember { mutableStateOf<PageCanvasView?>(null) }

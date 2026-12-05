@@ -24,7 +24,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
-import com.enhance.comic.data.Enhancer
+import com.enhance.comic.engine.reader.PagePipeline
 import com.enhance.comic.model.EnhanceSettings
 import com.enhance.comic.model.PageRef
 import com.enhance.comic.model.ReaderPrefs
@@ -44,7 +44,7 @@ import kotlin.math.sign
  * surface that fails to initialise is indistinguishable from a book with no pages, so the
  * plainest rendering path is the one that gets used.
  *
- * Quality work happens once per page on a loader thread ([Enhancer]); drawing then costs a
+ * Quality work happens once per page on a loader thread ([PagePipeline]); drawing then costs a
  * single `drawBitmap` per visible page, which keeps scrolling and finger-following cheap.
  *
  * Gestures:
@@ -290,12 +290,9 @@ class PageCanvasView @JvmOverloads constructor(
         widthPx: Int,
         settings: EnhanceSettings,
     ) {
-        val decoded = try {
-            p.decode(key, widthPx)
-        } catch (_: Throwable) {
-            null
-        }
-        if (decoded == null) {
+        // 解码 + 增强统一走 PagePipeline；失败页的标记逻辑保持不变。
+        val processed = PagePipeline.render(p, key, widthPx, settings)
+        if (processed == null) {
             main.post {
                 synchronized(cache) {
                     loading.remove(key)
@@ -311,11 +308,6 @@ class PageCanvasView @JvmOverloads constructor(
             p.cropOf(key) ?: RectF(0f, 0f, 1f, 1f)
         } catch (_: Throwable) {
             RectF(0f, 0f, 1f, 1f)
-        }
-        val processed = try {
-            Enhancer.process(decoded, settings)
-        } catch (_: Throwable) {
-            decoded
         }
         main.post {
             synchronized(cache) {

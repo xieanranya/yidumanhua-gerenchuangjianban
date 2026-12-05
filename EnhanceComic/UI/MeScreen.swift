@@ -17,24 +17,40 @@ struct MeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // ── v2 品牌卡：渐变粉底（替代品牌头 + 头像卡）──
+                // ── 品牌卡：暖粉渐变 + 数据胶囊 ──
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .fill(LinearGradient(
-                            colors: [c.accent, c.accent.opacity(0.72)],
+                            colors: [Color(hex: 0xFF5C8A), Color(hex: 0xFF9E64)],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         ))
-                    Circle().fill(Color.white.opacity(0.15)).frame(width: 96).offset(x: 30, y: -32)
-                    VStack(alignment: .leading, spacing: 5) {
+                    Circle().fill(Color.white.opacity(0.16)).frame(width: 110).offset(x: 34, y: -38)
+                    Circle().fill(Color.white.opacity(0.10)).frame(width: 74).offset(x: -150, y: 62)
+                    VStack(alignment: .leading, spacing: 9) {
                         Text("画质漫画")
-                            .font(.system(size: 18, weight: .heavy))
+                            .font(.system(size: 20, weight: .heavy))
                             .foregroundColor(.white)
                         Text("\(hub.rows.filter { $0.logged }.count)/\(hub.rows.count) 源已登录 · 本地 \(store.books.count) 本")
                             .font(.system(size: 10.5))
-                            .foregroundColor(.white.opacity(0.88))
+                            .foregroundColor(.white.opacity(0.9))
                             .lineLimit(1)
+                        HStack(spacing: 7) {
+                            ForEach(
+                                ["\(hub.rows.count) 个源",
+                                 "\(hub.rows.filter { $0.logged }.count) 已登录",
+                                 "\(store.books.count) 本"],
+                                id: \.self
+                            ) { text in
+                                Text(text)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(Color.white.opacity(0.18)))
+                            }
+                        }
                     }
-                    .padding(16)
+                    .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 18)

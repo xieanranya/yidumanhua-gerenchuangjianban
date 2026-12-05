@@ -150,26 +150,41 @@ struct LibraryScreen: View {
     // ══════════════════════ 头部 ══════════════════════
 
     private var libraryHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("书库")
-                .font(.system(size: 30, weight: .heavy))
-                .foregroundColor(c.fg)
-                .padding(.horizontal, 18)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("书库")
+                        .font(.system(size: 34, weight: .heavy))
+                        .foregroundColor(c.fg)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [c.accent, Color(hex: 0xFF9E64)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        .frame(width: 40, height: 3)
+                }
+                Spacer(minLength: 8)
+                Text(appVersionText())
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(c.fg3)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(c.card2))
+                    .overlay(Capsule().stroke(c.border, lineWidth: 0.8))
+            }
             Text(subline)
-                .font(.system(size: 11))
+                .font(.system(size: 11.5))
                 .foregroundColor(c.fg3)
-                .padding(.horizontal, 18)
-                .padding(.top, 3)
         }
-        .padding(.top, safeTop() + 8)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 18)
+        .padding(.top, safeTop() + 10)
+        .padding(.bottom, 12)
     }
 
     private var subline: String {
-        // 版本号是用户确认装没装上的唯一方式，必须一直显示
         let total = store.books.count + favs.items.count
-        let head = total == 0 ? "书库还是空的" : "\(total) 项收藏"
-        return head + " · " + appVersionText()
+        return total == 0 ? "书库还是空的" : "\(total) 项收藏"
     }
 
     private var libSearchBar: some View {
@@ -190,10 +205,14 @@ struct LibraryScreen: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(c.chip)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 13)
+        .frame(height: 40)
+        .background(c.card2)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(c.border, lineWidth: 0.8)
+        )
         .padding(.horizontal, 18)
         .padding(.bottom, 8)
     }

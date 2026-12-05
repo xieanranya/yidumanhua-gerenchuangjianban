@@ -259,6 +259,15 @@ final class SourceHub: ObservableObject {
         let d = UserDefaults.standard
         disabled = Set(d.stringArray(forKey: Keys.off) ?? [])
         order = d.stringArray(forKey: Keys.order) ?? []
+        // 源仓库安装/删除源之后会发这个通知。以前没人监听：首页、浏览页已经加载过
+        // 一次源列表，`load()` 看到 rows 非空就直接返回，新装的源永远不出现。
+        NotificationCenter.default.addObserver(
+            forName: SourceRepoStore.reposChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { await self?.refreshRows() }
+        }
     }
 
     /// 只有开着的源参与「全部源」的搜索、发现的源 chips、首页推荐。

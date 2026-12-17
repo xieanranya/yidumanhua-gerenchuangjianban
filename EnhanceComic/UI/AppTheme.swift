@@ -69,6 +69,8 @@ struct AppColors {
     let fg2: Color
     let fg3: Color
     let chip: Color
+    /// 输入框 / 假搜索条 / 分段控件槽的底色（比 chip 再深一档的语义位）
+    let field: Color
     let accent: Color
     let accentInk: Color
     let ok: Color
@@ -88,6 +90,7 @@ struct AppColors {
         fg2: Color(hex: 0xA3A3A3),
         fg3: Color(hex: 0x6B6B6B),
         chip: Color(hex: 0x171717),
+        field: Color(hex: 0x141416),
         accent: Color(hex: 0xFF6E9C),
         accentInk: Color(hex: 0x14060C),
         ok: Color(hex: 0x4ADE80),
@@ -100,15 +103,16 @@ struct AppColors {
 
     static let day = AppColors(
         dark: false,
-        // v6：暖白底 / 墨黑字（和网页版 v6 交互稿一致；Android 对齐时同步）
-        bg: Color(hex: 0xFAF7F2),
+        // v2 视觉系统：纯白打底 + 中性灰阶（暖黄调会让封面显脏，别再用带色调的底）
+        bg: Color(hex: 0xFFFFFF),
         card: Color(hex: 0xFFFFFF),
-        card2: Color(hex: 0xFFFFFF),
-        border: Color(hex: 0xEAE5DC),
-        fg: Color(hex: 0x1C1A17),
-        fg2: Color(hex: 0x636363),
-        fg3: Color(hex: 0x9B9B9B),
-        chip: Color(hex: 0xEAEAEE),
+        card2: Color(hex: 0xF7F7F8),
+        border: Color(hex: 0xECECEE),
+        fg: Color(hex: 0x111113),
+        fg2: Color(hex: 0x6B6B70),
+        fg3: Color(hex: 0xA0A0A6),
+        chip: Color(hex: 0xF2F2F4),
+        field: Color(hex: 0xF2F2F4),
         accent: Color(hex: 0xE0336E),
         accentInk: Color(hex: 0xFFFFFF),
         ok: Color(hex: 0x15803D),

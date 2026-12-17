@@ -51,7 +51,9 @@ struct LibraryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 libraryHeader
-                libSearchBar
+                if segment != 4 {
+                    libSearchBar
+                }
                 segmentChips
                 if segment != 4 {
                     countAndDensity
@@ -161,7 +163,8 @@ struct LibraryScreen: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 3)
         }
-        .padding(.top, safeTop() + 8)
+        // ScrollView 默认避让状态栏，这里只留呼吸感（原来再叠 safeTop 会多出一大块空白）
+        .padding(.top, 8)
         .padding(.bottom, 10)
     }
 
@@ -223,6 +226,16 @@ struct LibraryScreen: View {
             Text(countText)
                 .font(.system(size: 12))
                 .foregroundColor(c.fg3)
+            if segment == 3, !ui.history.isEmpty {
+                Button {
+                    ui.clearHistory()
+                } label: {
+                    Text("清空")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(c.fg3)
+                }
+                .buttonStyle(.plain)
+            }
             Spacer(minLength: 0)
             densitySwitcher
         }

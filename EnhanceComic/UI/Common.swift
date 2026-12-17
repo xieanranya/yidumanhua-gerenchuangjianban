@@ -536,6 +536,58 @@ func appVersionText() -> String {
 
 // ================================================================================= 公共组件
 
+// ======================================================================= v2 交互基元
+
+/// 全 App 统一的按压反馈：轻缩放（0.97），不给每个可点元素写重复动画
+struct PressScaleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressScaleStyle {
+    static var scale: PressScaleStyle { PressScaleStyle() }
+}
+
+/// 主操作按钮：粉色实心胶囊（空态/关键动作只放一个主按钮）
+struct PrimaryButton: View {
+    let text: String
+    var enabled: Bool = true
+    let action: () -> Void
+
+    @Environment(\.appColors) private var c
+
+    var body: some View {
+        Button {
+            Haptic.medium()
+            action()
+        } label: {
+            Text(text)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(c.accentInk)
+                .padding(.horizontal, 24)
+                .frame(height: 44)
+                .background(Capsule().fill(enabled ? c.accent : c.chip))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.scale)
+        .disabled(!enabled)
+    }
+}
+
+/// 触觉反馈：轻/中两档够用（重档用系统 impact 更合适的地方再加）
+enum Haptic {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+}
+
 struct HLine: View {
     @Environment(\.appColors) private var c
     var body: some View {
@@ -551,15 +603,14 @@ struct SectionHeader: View {
     @Environment(\.appColors) private var c
 
     var body: some View {
-        HStack(spacing: 8) {
-            // v2：粉色竖条accent，全 App 分区标题统一带（对齐设计原型）
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(c.accent)
-                .frame(width: 3, height: 14)
+        HStack(spacing: 7) {
+            // v2 视觉系统：细竖条保留品牌感，字重降一档——分区标题不该抢封面
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(c.accent.opacity(0.9))
+                .frame(width: 2.5, height: 12)
             Text(title)
-                .font(.system(size: 15, weight: .heavy))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(c.fg)
-                .tracking(-0.2)
                 .lineLimit(1)
                 .layoutPriority(1)
             Spacer(minLength: 0)
@@ -577,8 +628,8 @@ struct SectionHeader: View {
             }
         }
         .padding(.horizontal, inset ? 18 : 0)
-        .padding(.top, 24)
-        .padding(.bottom, 11)
+        .padding(.top, 20)
+        .padding(.bottom, 10)
     }
 }
 
@@ -676,17 +727,21 @@ struct Chip: View {
     @Environment(\.appColors) private var c
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptic.light()
+            action()
+        } label: {
             Text(text)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
                 .foregroundColor(selected ? c.accentInk : c.fg2)
                 .lineLimit(1)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
                 .background(selected ? c.accent : c.chip)
                 .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.scale)
+        .animation(.easeOut(duration: 0.15), value: selected)
     }
 }
 
@@ -801,21 +856,25 @@ struct EmptyHint: View {
     @Environment(\.appColors) private var c
 
     var body: some View {
-        VStack(spacing: 9) {
-            GlyphView(glyph: glyph, tint: c.fg3, size: 34, strokeWidth: 1.3)
-                .padding(.bottom, 2)
+        VStack(spacing: 8) {
+            ZStack {
+                Circle().fill(c.chip).frame(width: 52, height: 52)
+                GlyphView(glyph: glyph, tint: c.fg3, size: 24, strokeWidth: 1.4)
+            }
+            .padding(.bottom, 4)
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(c.fg)
             Text(message)
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundColor(c.fg3)
                 .multilineTextAlignment(.center)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 40)
-        .padding(.vertical, 46)
+        .padding(.vertical, 42)
     }
 }
 

@@ -151,21 +151,38 @@ struct LibraryScreen: View {
 
     // ══════════════════════ 头部 ══════════════════════
 
-    private var libraryHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("书库")
-                .font(.system(size: 30, weight: .heavy))
-                .foregroundColor(c.fg)
-                .padding(.horizontal, 18)
-            Text(subline)
-                .font(.system(size: 11))
-                .foregroundColor(c.fg3)
-                .padding(.horizontal, 18)
-                .padding(.top, 3)
+private var libraryHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("书库")
+                    .font(.system(size: 34, weight: .heavy))
+                    .foregroundColor(c.fg)
+                Text(subline)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(c.fg3)
+                    .padding(.top, 3)
+            }
+            Spacer(minLength: 0)
+            // 导入（原 chips 里的「＋ 导入」挪到头部——主操作占右上角，iOS 惯例）
+            Button {
+                problem = nil
+                Haptic.light()
+                picker = .files
+            } label: {
+                ZStack {
+                    Circle().fill(c.chip).frame(width: 36, height: 36)
+                    Text("＋")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(c.accent)
+                        .offset(y: -0.5)
+                }
+            }
+            .buttonStyle(.scale)
+            .accessibilityLabel("导入漫画")
         }
+        .padding(.horizontal, 18)
         // ScrollView 默认避让状态栏，这里只留呼吸感（原来再叠 safeTop 会多出一大块空白）
         .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 
     private var subline: String {
@@ -175,7 +192,7 @@ struct LibraryScreen: View {
         return head + " · " + appVersionText()
     }
 
-    private var libSearchBar: some View {
+private var libSearchBar: some View {
         HStack(spacing: 8) {
             GlyphView(glyph: .search, tint: c.fg3, size: 14, strokeWidth: 1.6)
             TextField("搜索书库", text: $searchText)
@@ -194,14 +211,15 @@ struct LibraryScreen: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(c.chip)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(height: 38)
+        .background(c.field)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.horizontal, 18)
-        .padding(.bottom, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 2)
     }
 
-    private var segmentChips: some View {
+private var segmentChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
                 Chip(text: "全部", selected: segment == 0) { segment = 0 }
@@ -209,16 +227,13 @@ struct LibraryScreen: View {
                 Chip(text: "网络收藏 \(favs.items.count)", selected: segment == 2) { segment = 2 }
                 Chip(text: "历史 \(ui.history.count)", selected: segment == 3) { segment = 3 }
                 Chip(text: "下载", selected: segment == 4) { segment = 4 }
-                Chip(text: "＋ 导入", selected: false) {
-                    problem = nil
-                    picker = .files
-                }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 2)
         }
-        .frame(height: 38)
-        .padding(.bottom, 4)
+        .frame(height: 40)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
     }
 
     private var countAndDensity: some View {
@@ -267,6 +282,7 @@ struct LibraryScreen: View {
 
     private func densityBtn(_ glyph: String, _ n: Int) -> some View {
         Button {
+            Haptic.light()
             density = n
         } label: {
             Text(glyph)
@@ -609,13 +625,26 @@ struct LibraryScreen: View {
                     .multilineTextAlignment(.center)
             }
             .padding(.top, 4)
-            importButtons
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
+            VStack(spacing: 10) {
+                PrimaryButton(text: "导入漫画") {
+                    problem = nil
+                    picker = .files
+                }
+                Button {
+                    problem = nil
+                    picker = .folder
+                } label: {
+                    Text("导入文件夹")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(c.accent)
+                }
+                .buttonStyle(.scale)
+            }
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
-        .padding(.top, 44)
+        .padding(.top, 40)
         .padding(.bottom, 40)
     }
 

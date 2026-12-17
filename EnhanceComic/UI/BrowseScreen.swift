@@ -25,6 +25,7 @@ struct BrowseScreen: View {
                     .font(.system(size: 30, weight: .heavy))
                     .foregroundColor(c.fg)
                     .padding(.horizontal, 18)
+                    .padding(.top, 8)
                 Text("\(hub.enabledRows.count) 个源可用 · \(appVersionText())")
                     .font(.system(size: 11))
                     .foregroundColor(c.fg3)

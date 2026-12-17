@@ -9,6 +9,7 @@ import SwiftUI
 struct BrowseScreen: View {
 
     @Environment(\.appColors) private var c
+    @EnvironmentObject private var ui: UiStore
     @ObservedObject private var hub = SourceHub.shared
     @ObservedObject private var repos = SourceRepoStore.shared
 
@@ -45,30 +46,35 @@ struct BrowseScreen: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 38)
-                    .background(c.chip)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(height: 40)
+                    .background(c.field)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 18)
                 .padding(.bottom, 4)
 
+                continueReading
+
                 if hub.enabledRows.isEmpty {
                     emptyBox
                 } else {
-                    // 区块头：标题 + 粉色计数徽章 + 管理入口（进 更多 → 源管理 同款页面）
-                    HStack {
+                    // 区块头：标题 + 计数 + 管理入口（进 更多 → 源管理 同款页面）
+                    HStack(alignment: .firstTextBaseline) {
                         HStack(spacing: 7) {
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(c.accent.opacity(0.9))
+                                .frame(width: 2.5, height: 12)
                             Text("已装源")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(c.fg2)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(c.fg)
                             Text("\(hub.enabledRows.count)")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(c.accent)
-                                .padding(.horizontal, 7)
+                                .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
-                                .background(c.accent.opacity(0.14))
+                                .background(c.accent.opacity(0.12))
                                 .clipShape(Capsule())
                         }
                         Spacer(minLength: 0)
@@ -82,7 +88,7 @@ struct BrowseScreen: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 12)
+                    .padding(.top, 20)
                     .padding(.bottom, 10)
 
                     LazyVGrid(columns: cols, alignment: .leading, spacing: 14) {
@@ -161,6 +167,47 @@ struct BrowseScreen: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    /// 继续阅读：最近在线记录横滑（Yomu 式首屏价值——打开就有书可续）
+    @ViewBuilder
+    private var continueReading: some View {
+        if !ui.history.isEmpty {
+            SectionHeader(title: "继续阅读", inset: false)
+                .padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(ui.history.prefix(8)) { rec in
+                        NavigationLink {
+                            DetailView(work: rec.asWork)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                RemoteCover(url: rec.cover, title: rec.title, seed: rec.comicId.hashValue)
+                                    .frame(width: 88, height: 118)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(c.border, lineWidth: 0.5)
+                                    )
+                                Text(rec.title)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(c.fg)
+                                    .lineLimit(1)
+                                    .frame(width: 88, alignment: .leading)
+                                Text(rec.epTitle.isEmpty ? rec.sourceName : rec.epTitle)
+                                    .font(.system(size: 9.5))
+                                    .foregroundColor(c.fg3)
+                                    .lineLimit(1)
+                                    .frame(width: 88, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.scale)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 2)
+            }
+        }
     }
 
     /// 来源标注：内置 8 源 / 从源仓库手动导入

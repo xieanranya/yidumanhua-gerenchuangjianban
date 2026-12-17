@@ -307,41 +307,52 @@ struct DetailView: View {
                                 .padding(.bottom, 30)
                         }
                     } else {
-                        // 封面 + 标题/作者/来源（v6：突出封面与标题）
+                        // 封面 + 标题/来源（v2：封面加大、标题加重、来源做成徽章）
                         HStack(alignment: .top, spacing: 16) {
                             ZStack {
                                 coverGradient(seed: work.norm.hashValue, dark: c.dark)
                                 if cover.isEmpty {
                                     Text(String(title.prefix(1)))
-                                        .font(.system(size: 26, weight: .bold))
+                                        .font(.system(size: 28, weight: .bold))
                                         .foregroundColor(placeholderInk(c.dark))
                                 } else {
                                     RemoteImage(url: cover, contentMode: .fill, maxPixel: 640)
                                 }
                             }
-                            .frame(width: 112, height: 150)
+                            .frame(width: 116, height: 156)
                             .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: .black.opacity(c.dark ? 0.3 : 0.14), radius: 9, x: 0, y: 4)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(c.border.opacity(0.6), lineWidth: 0.5)
+                            )
+                            .shadow(color: .black.opacity(c.dark ? 0.35 : 0.16), radius: 12, x: 0, y: 5)
 
-                            VStack(alignment: .leading, spacing: 7) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text(title)
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(size: 20, weight: .heavy))
                                     .foregroundColor(c.fg)
                                     .lineLimit(3)
-                                Text("来源：\(entry.sourceName)")
-                                    .font(.system(size: 10.5))
-                                    .foregroundColor(c.accent)
-                                if !chapters.isEmpty {
-                                    Text("连载中 · \(chapters.count) 话")
-                                        .font(.system(size: 10.5))
-                                        .foregroundColor(c.fg3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 6) {
+                                    Text(entry.sourceName)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(c.accent)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(c.accent.opacity(0.11))
+                                        .clipShape(Capsule())
+                                    if !chapters.isEmpty {
+                                        Text("连载中 · \(chapters.count) 话")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(c.fg3)
+                                    }
                                 }
                             }
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 18)
-                        .padding(.top, 8)
+                        .padding(.top, 10)
 
                         if !description.isEmpty {
                             Text(description)

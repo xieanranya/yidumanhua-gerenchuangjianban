@@ -17,26 +17,36 @@ struct MeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // ── v2 品牌卡：渐变粉底（替代品牌头 + 头像卡）──
+                // ── v2 品牌卡：应用图标 + 渐变粉底 ──
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill(LinearGradient(
-                            colors: [c.accent, c.accent.opacity(0.72)],
+                            colors: [c.accent, c.accent.opacity(0.78)],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         ))
-                    Circle().fill(Color.white.opacity(0.15)).frame(width: 96).offset(x: 30, y: -32)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("画质漫画")
-                            .font(.system(size: 18, weight: .heavy))
-                            .foregroundColor(.white)
-                        Text("\(hub.rows.filter { $0.logged }.count)/\(hub.rows.count) 源已登录 · 本地 \(store.books.count) 本")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.white.opacity(0.88))
-                            .lineLimit(1)
+                    Circle().fill(Color.white.opacity(0.14)).frame(width: 110).offset(x: 34, y: -38)
+                    Circle().fill(Color.white.opacity(0.08)).frame(width: 64).offset(x: -74, y: 46)
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(Color.white.opacity(0.2))
+                            GlyphView(glyph: .shelf, tint: .white, size: 24, strokeWidth: 1.8)
+                        }
+                        .frame(width: 46, height: 46)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("画质漫画")
+                                .font(.system(size: 19, weight: .heavy))
+                                .foregroundColor(.white)
+                            Text("\(hub.rows.filter { $0.logged }.count)/\(hub.rows.count) 源已登录 · 本地 \(store.books.count) 本")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.85))
+                                .lineLimit(1)
+                        }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .shadow(color: c.accent.opacity(0.25), radius: 14, x: 0, y: 8)
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 18)
@@ -201,10 +211,11 @@ struct MeScreen: View {
         VStack(spacing: 0) { content() }
             .background(c.card2)
             .overlay(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(c.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(c.border, lineWidth: 0.7)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(c.dark ? 0 : 0.03), radius: 6, x: 0, y: 2)
             .padding(.horizontal, 18)
             .padding(.bottom, 12)
     }
